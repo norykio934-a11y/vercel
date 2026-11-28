@@ -1,3 +1,5 @@
+export const maxDuration = 60;
+
 const GEMINI_MODELS = [
   "gemini-3.8-flash",
   "gemini-3.8-flash-lite",
@@ -19,6 +21,16 @@ function getKeys(names) {
     }
   }
   return out;
+}
+
+async function fetchWithTimeout(url, options, timeoutMs = 12000) {
+  const controller = new AbortController();
+  const id = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(id);
+  }
 }
 
 async function callGemini(apiKey, model, prompt, systemInstruction, history, imageBase64, mimeType) {
@@ -50,21 +62,28 @@ async function callGemini(apiKey, model, prompt, systemInstruction, history, ima
     payload.systemInstruction = { parts: [{ text: String(systemInstruction) }] };
   }
 
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
+  try {
+    const res = await fetchWithTimeout(
+      url,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      },
+      12000
+    );
 
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const msg = data?.error?.message || res.statusText || "Error";
-    return { ok: false, status: res.status, error: msg };
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return { ok: false, status: res.status, error: data?.error?.message || res.statusText };
+    }
+
+    const reply = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("").trim();
+    if (!reply) return { ok: false, status: 500, error: "Empty response" };
+    return { ok: true, reply, model, provider: "gemini" };
+  } catch (e) {
+    return { ok: false, status: 504, error: e.name === "AbortError" ? "Timeout" : e.message };
   }
-
-  const reply = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("").trim();
-  if (!reply) return { ok: false, status: 500, error: "Empty response" };
-  return { ok: true, reply, model, provider: "gemini" };
 }
 
 async function callGroq(apiKey, model, prompt, systemInstruction, history) {
@@ -84,24 +103,31 @@ async function callGroq(apiKey, model, prompt, systemInstruction, history) {
   }
   messages.push({ role: "user", content: String(prompt || "مرحباً") });
 
-  const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify({ model, messages, temperature: 0.7 }),
-  });
+  try {
+    const res = await fetchWithTimeout(
+      "https://api.groq.com/openai/v1/chat/completions",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({ model, messages, temperature: 0.7 }),
+      },
+      15000
+    );
 
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const msg = data?.error?.message || res.statusText || "Error";
-    return { ok: false, status: res.status, error: msg };
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return { ok: false, status: res.status, error: data?.error?.message || res.statusText };
+    }
+
+    const reply = data?.choices?.[0]?.message?.content?.trim();
+    if (!reply) return { ok: false, status: 500, error: "Empty response" };
+    return { ok: true, reply, model, provider: "groq" };
+  } catch (e) {
+    return { ok: false, status: 504, error: e.name === "AbortError" ? "Timeout" : e.message };
   }
-
-  const reply = data?.choices?.[0]?.message?.content?.trim();
-  if (!reply) return { ok: false, status: 500, error: "Empty response" };
-  return { ok: true, reply, model, provider: "groq" };
 }
 
 export default async function handler(req, res) {
@@ -130,7 +156,7 @@ export default async function handler(req, res) {
 
     return res.status(200).json({
       ok: true,
-      version: "v23-clean-final",
+      version: "v24-fast-timeout",
       keysCount: geminiKeys.length,
       groqKeysCount: groqKeys.length,
       models: GEMINI_MODELS,
@@ -152,25 +178,23 @@ export default async function handler(req, res) {
 
     const errors = [];
 
-    // 1) تجربة Gemini أولاً
+    // 1) تجربة Gemini بمهلة سريعة
     for (let i = 0; i < geminiKeys.length; i++) {
-      for (const model of GEMINI_MODELS) {
-        const r = await callGemini(geminiKeys[i], model, prompt, systemInstruction, history, imageBase64, mimeType);
-        if (r.ok) {
-          return res.status(200).json({
-            reply: r.reply,
-            text: r.reply,
-            response: r.reply,
-            provider: r.provider,
-            model: r.model,
-          });
-        }
-        errors.push(`[Gemini K${i + 1}/${model}] ${r.status}: ${r.error}`);
-        if (r.status === 400 || r.status === 403) break; // المفتاح نفسه فيه مشكلة، انتقل للمفتاح التالي
+      const r = await callGemini(geminiKeys[i], GEMINI_MODELS[0], prompt, systemInstruction, history, imageBase64, mimeType);
+      if (r.ok) {
+        return res.status(200).json({
+          reply: r.reply,
+          text: r.reply,
+          response: r.reply,
+          provider: r.provider,
+          model: r.model,
+        });
       }
+      errors.push(`[Gemini K${i + 1}] ${r.status}: ${r.error}`);
+      if (r.status === 504) break; // إذا تأخر Gemini انتقل فوراً لـ Groq
     }
 
-    // 2) التحويل المباشر والمضمون إلى Groq
+    // 2) التحويل الفوري إلى Groq السريع
     for (let i = 0; i < groqKeys.length; i++) {
       for (const model of GROQ_MODELS) {
         const r = await callGroq(groqKeys[i], model, prompt, systemInstruction, history);
