@@ -14,8 +14,8 @@ const ALLOWED_IMAGE_MIMES = new Set([
 
 // الأولوية لنماذج Gemini الأحدث
 const SMART_MODELS = [
-  { name: "gemini-2.5-flash", supportsThinking: true },
-  { name: "gemini-2.5-flash-lite", supportsThinking: true },
+  { name: "gemini-2.5-flash", supportsThinking: false },
+  { name: "gemini-2.5-flash-lite", supportsThinking: false },
   { name: "gemini-2.0-flash", supportsThinking: false },
 ];
 
