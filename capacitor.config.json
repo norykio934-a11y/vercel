@@ -1,0 +1,9 @@
+{
+  "appId": "com.nibras.almaarefah",
+  "appName": "نبراس المعرفة",
+  "webDir": "www",
+  "server": {
+    "url": "https://nibras-almaarefah.vercel.app",
+    "cleartext": true
+  }
+}
