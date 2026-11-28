@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
   push:
     paths:
+      - 'icon.png'
       - 'capacitor.config.json'
       - '.github/workflows/build-apk.yml'
 
@@ -33,6 +34,13 @@ jobs:
           npm init -y || true
           npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
           npx cap add android
+
+      - name: Generate App Icon & Splash
+        run: |
+          mkdir -p assets
+          cp icon.png assets/icon.png
+          cp icon.png assets/splash.png
+          npx --yes @capacitor/assets generate --android --iconBackgroundColor '#ffffff' --splashBackgroundColor '#ffffff'
 
       - name: Add permissions (Mic & Camera)
         run: |
