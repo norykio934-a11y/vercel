@@ -14,10 +14,9 @@ const ALLOWED_IMAGE_MIMES = new Set([
 
 const SMART_MODELS = [
   { name: "gemini-2.5-flash", supportsThinking: false },
-  { name: "gemini-2.5-flash-lite", supportsThinking: false },
   { name: "gemini-2.0-flash", supportsThinking: false },
+  { name: "gemini-1.5-flash", supportsThinking: false },
 ];
-
 const GROQ_TEXT_MODELS = [
   "llama-3.3-70b-versatile",
   "meta-llama/llama-4-scout-17b-16e-instruct",
