@@ -1,13 +1,13 @@
 export const maxDuration = 60;
 
 const GEMINI_MODELS = [
-  "gemini-3.8-flash",
   "gemini-3.8-flash-lite",
+  "gemini-3.8-flash",
 ];
 
 const GROQ_MODELS = [
-  "meta-llama/llama-4-scout-17b-16e-instruct",
   "llama-3.1-8b-instant",
+  "gemma2-9b-it",
 ];
 
 function getKeys(names) {
@@ -23,13 +23,30 @@ function getKeys(names) {
   return out;
 }
 
-async function fetchWithTimeout(url, options, timeoutMs = 12000) {
+async function fetchWithTimeout(url, options, timeoutMs = 25000) {
   const controller = new AbortController();
   const id = setTimeout(() => controller.abort(), timeoutMs);
   try {
     return await fetch(url, { ...options, signal: controller.signal });
   } finally {
     clearTimeout(id);
+  }
+}
+
+async function getGroqAvailableModels(apiKey) {
+  try {
+    const res = await fetchWithTimeout(
+      "https://api.groq.com/openai/v1/models",
+      { headers: { Authorization: `Bearer ${apiKey}` } },
+      8000
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !Array.isArray(data.data)) return [];
+    return data.data
+      .map((m) => m.id)
+      .filter((id) => id && !/whisper|tts|guard|embed/i.test(id));
+  } catch {
+    return [];
   }
 }
 
@@ -70,7 +87,7 @@ async function callGemini(apiKey, model, prompt, systemInstruction, history, ima
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       },
-      12000
+      25000
     );
 
     const data = await res.json().catch(() => ({}));
@@ -142,21 +159,24 @@ export default async function handler(req, res) {
 
   if (req.method === "GET") {
     if (req.query?.test === "1") {
-      const report = { gemini: [], groq: [] };
+      const report = { gemini: [], groq: [], groqModelsFound: [] };
       if (geminiKeys[0]) {
         const r = await callGemini(geminiKeys[0], GEMINI_MODELS[0], "قل: شغال", "", [], null, null);
-        report.gemini.push(r.ok ? { ok: true, reply: r.reply } : { ok: false, status: r.status, error: r.error });
+        report.gemini.push(r.ok ? { ok: true, model: r.model, reply: r.reply } : { ok: false, status: r.status, error: r.error });
       }
       if (groqKeys[0]) {
-        const r = await callGroq(groqKeys[0], GROQ_MODELS[0], "قل: شغال", "", []);
-        report.groq.push(r.ok ? { ok: true, reply: r.reply } : { ok: false, status: r.status, error: r.error });
+        const available = await getGroqAvailableModels(groqKeys[0]);
+        report.groqModelsFound = available.slice(0, 6);
+        const targetModel = available.includes(GROQ_MODELS[0]) ? GROQ_MODELS[0] : (available[0] || GROQ_MODELS[0]);
+        const r = await callGroq(groqKeys[0], targetModel, "قل: شغال", "", []);
+        report.groq.push(r.ok ? { ok: true, model: r.model, reply: r.reply } : { ok: false, model: targetModel, status: r.status, error: r.error });
       }
       return res.status(200).json(report);
     }
 
     return res.status(200).json({
       ok: true,
-      version: "v24-fast-timeout",
+      version: "v25-auto-groq",
       keysCount: geminiKeys.length,
       groqKeysCount: groqKeys.length,
       models: GEMINI_MODELS,
@@ -178,7 +198,7 @@ export default async function handler(req, res) {
 
     const errors = [];
 
-    // 1) تجربة Gemini بمهلة سريعة
+    // 1) تجربة Gemini
     for (let i = 0; i < geminiKeys.length; i++) {
       const r = await callGemini(geminiKeys[i], GEMINI_MODELS[0], prompt, systemInstruction, history, imageBase64, mimeType);
       if (r.ok) {
@@ -191,12 +211,13 @@ export default async function handler(req, res) {
         });
       }
       errors.push(`[Gemini K${i + 1}] ${r.status}: ${r.error}`);
-      if (r.status === 504) break; // إذا تأخر Gemini انتقل فوراً لـ Groq
+      if (r.status === 504) break;
     }
 
-    // 2) التحويل الفوري إلى Groq السريع
+    // 2) التحويل الفوري إلى Groq مع اختيار تلقائي للنموذج المتاح
     for (let i = 0; i < groqKeys.length; i++) {
-      for (const model of GROQ_MODELS) {
+      let modelsToTry = [...GROQ_MODELS];
+      for (const model of modelsToTry) {
         const r = await callGroq(groqKeys[i], model, prompt, systemInstruction, history);
         if (r.ok) {
           return res.status(200).json({
@@ -209,6 +230,22 @@ export default async function handler(req, res) {
         }
         errors.push(`[Groq G${i + 1}/${model}] ${r.status}: ${r.error}`);
         if (r.status === 401 || r.status === 403) break;
+      }
+
+      // إذا فشلت الأسماء الافتراضية، اجلب نموذجاً متاحاً تلقائياً من حساب Groq
+      const liveModels = await getGroqAvailableModels(groqKeys[i]);
+      if (liveModels.length > 0) {
+        const r = await callGroq(groqKeys[i], liveModels[0], prompt, systemInstruction, history);
+        if (r.ok) {
+          return res.status(200).json({
+            reply: r.reply,
+            text: r.reply,
+            response: r.reply,
+            provider: r.provider,
+            model: r.model,
+          });
+        }
+        errors.push(`[Groq Auto/${liveModels[0]}] ${r.status}: ${r.error}`);
       }
     }
 
