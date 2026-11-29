@@ -1,97 +1,204 @@
-name: Build Signed Android APK
+name: Build Android APK (Native Push)
 
 on:
-  push:
-    branches: [ main ]
   workflow_dispatch:
-    inputs:
-      version_name:
-        description: 'رقم الإصدار الظاهر للمستخدم (مثال: 1.0.2)'
-        required: false
-        default: '1.0.1'
-      version_code:
-        description: 'رقم الإصدار البرمجي (يجب زيادته مع كل تحديث، مثال: 2)'
-        required: false
-        default: '2'
+  push:
+    branches: [ main, master ]
 
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Node.js
+      - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '20'
 
-      - name: Set up Java 21
+      - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
-          java-version: '21'
+          java-version: '17'
 
-      - name: Install dependencies
+      - name: Verify google-services.json
         run: |
-          npm install
-          npm install @capacitor/core @capacitor/cli @capacitor/android
+          if [ ! -f "google-services.json" ]; then
+            echo "❌ ملف google-services.json غير موجود في المجلد الرئيسي للمستودع!"
+            exit 1
+          fi
+
+      - name: Install Capacitor & Push Notifications Plugin
+        run: |
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/push-notifications@6 --no-audit --no-fund
+
+      - name: Ensure webDir exists
+        run: |
+          node -e '
+            const fs = require("fs");
+            const cfg = JSON.parse(fs.readFileSync("capacitor.config.json", "utf8"));
+            if (cfg.webDir && cfg.webDir !== "." && !fs.existsSync(cfg.webDir)) {
+              fs.mkdirSync(cfg.webDir, { recursive: true });
+              if (fs.existsSync("index.html")) fs.copyFileSync("index.html", cfg.webDir + "/index.html");
+            }
+          '
+
+      - name: Add Android Platform
+        run: |
+          rm -rf android
+          npx cap add android
+
+      - name: Copy google-services.json into Android App
+        run: |
+          cp google-services.json android/app/google-services.json
+
+      - name: Bump Version Code & Configure Notifications
+        run: |
+          node -e '
+            const fs = require("fs");
+            // 1) رفع versionCode تلقائياً لإجبار أندرويد على تحديث كاش الأيقونة
+            const gradlePath = "android/app/build.gradle";
+            let gradle = fs.readFileSync(gradlePath, "utf8");
+            const verCode = Math.max(2, Number(process.env.GITHUB_RUN_NUMBER || 2));
+            gradle = gradle.replace(/versionCode\s+\d+/, "versionCode " + verCode);
+            gradle = gradle.replace(/versionName\s+"[^"]+"/, "versionName \"1.0." + verCode + "\"");
+            fs.writeFileSync(gradlePath, gradle, "utf8");
+            console.log("✅ Set Android versionCode =", verCode);
+
+            // 2) إضافة إذن إشعارات أندرويد 13+ وقناة الإشعارات الاحترافية
+            const p = "android/app/src/main/AndroidManifest.xml";
+            let xml = fs.readFileSync(p, "utf8");
+            if (!xml.includes("POST_NOTIFICATIONS")) {
+              xml = xml.replace(
+                "<application",
+                "    <uses-permission android:name=\"android.permission.POST_NOTIFICATIONS\" />\n\n    <application"
+              );
+            }
+            if (!xml.includes("default_notification_channel_id")) {
+              xml = xml.replace(
+                "</application>",
+                "        <meta-data android:name=\"com.google.firebase.messaging.default_notification_channel_id\" android:value=\"nibras_default\" />\n    </application>"
+              );
+            }
+            fs.writeFileSync(p, xml, "utf8");
+          '
 
       - name: Sync Capacitor Android
-        run: |
-          mkdir -p www
-          if [ ! -d "android" ]; then
-            npx cap add android
-          fi
-          mkdir -p android/app/src/main/assets
-          npx cap sync android
+        run: npx cap sync android
 
-      - name: Fix Kotlin Duplicate Classes
+      - name: Generate Android App Icons Directly
         run: |
-          printf '\ndependencies {\n    implementation(platform("org.jetbrains.kotlin:kotlin-bom:1.8.22"))\n}\n' >> android/app/build.gradle
+          npm install --no-save sharp --no-audit --no-fund
+          node << 'EOF'
+          const fs = require("fs");
+          const path = require("path");
+          const sharp = require("sharp");
 
-      - name: Update Android Version
-        if: github.event_name == 'workflow_dispatch'
-        run: |
-          sed -i 's/versionCode [0-9]*/versionCode ${{ github.event.inputs.version_code }}/' android/app/build.gradle
-          sed -i 's/versionName "[^"]*"/versionName "${{ github.event.inputs.version_name }}"/' android/app/build.gradle
+          (async () => {
+            // استخدام icon-512.png أولاً لأنه الأيقونة المؤكدة عالية الدقة
+            const candidates = ["icon-512.png", "icon.png", "icon-192.png"];
+            const srcIcon = candidates.find((f) => fs.existsSync(f) && fs.statSync(f).size > 1000);
+            if (!srcIcon) {
+              console.error("❌ لم يتم العثور على icon-512.png أو icon.png في المجلد الرئيسي!");
+              process.exit(1);
+            }
+            const meta = await sharp(srcIcon).metadata();
+            console.log(`✅ Using icon source: ${srcIcon} (${meta.width}x${meta.height})`);
 
-      - name: Build Unsigned Release APK
+            const resDir = "android/app/src/main/res";
+
+            // تنظيف أي بقايا قديمة لأيقونة Capacitor في drawable و mipmap
+            for (const sub of fs.readdirSync(resDir)) {
+              if (sub.startsWith("drawable") || sub.startsWith("mipmap")) {
+                const fullSub = path.join(resDir, sub);
+                if (!fs.statSync(fullSub).isDirectory()) continue;
+                for (const f of fs.readdirSync(fullSub)) {
+                  if (f.startsWith("ic_launcher")) {
+                    fs.unlinkSync(path.join(fullSub, f));
+                  }
+                }
+              }
+            }
+
+            const densities = [
+              { name: "mdpi", legacy: 48, adaptive: 108 },
+              { name: "hdpi", legacy: 72, adaptive: 162 },
+              { name: "xhdpi", legacy: 96, adaptive: 216 },
+              { name: "xxhdpi", legacy: 144, adaptive: 324 },
+              { name: "xxxhdpi", legacy: 192, adaptive: 432 },
+            ];
+
+            for (const d of densities) {
+              const dir = path.join(resDir, `mipmap-${d.name}`);
+              fs.mkdirSync(dir, { recursive: true });
+
+              await sharp(srcIcon)
+                .resize(d.legacy, d.legacy, { fit: "cover" })
+                .png()
+                .toFile(path.join(dir, "ic_launcher.png"));
+
+              await sharp(srcIcon)
+                .resize(d.legacy, d.legacy, { fit: "cover" })
+                .png()
+                .toFile(path.join(dir, "ic_launcher_round.png"));
+
+              await sharp(srcIcon)
+                .resize(d.adaptive, d.adaptive, { fit: "cover" })
+                .blur(10)
+                .flatten({ background: "#2563eb" })
+                .png()
+                .toFile(path.join(dir, "ic_launcher_background.png"));
+
+              // وضع اللوقو داخل المنطقة الآمنة (72%) حتى يظهر كاملاً دون قص في كل الواجهات
+              const innerSize = Math.round(d.adaptive * 0.72);
+              const resizedLogo = await sharp(srcIcon)
+                .resize(innerSize, innerSize, { fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 } })
+                .png()
+                .toBuffer();
+
+              await sharp({
+                create: {
+                  width: d.adaptive,
+                  height: d.adaptive,
+                  channels: 4,
+                  background: { r: 0, g: 0, b: 0, alpha: 0 },
+                },
+              })
+                .composite([{ input: resizedLogo, gravity: "center" }])
+                .png()
+                .toFile(path.join(dir, "ic_launcher_foreground.png"));
+            }
+
+            const anydpiDir = path.join(resDir, "mipmap-anydpi-v26");
+            fs.mkdirSync(anydpiDir, { recursive: true });
+            const adaptiveXml = [
+              '<?xml version="1.0" encoding="utf-8"?>',
+              '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">',
+              '    <background android:drawable="@mipmap/ic_launcher_background" />',
+              '    <foreground android:drawable="@mipmap/ic_launcher_foreground" />',
+              '</adaptive-icon>',
+              ''
+            ].join('\n');
+            fs.writeFileSync(path.join(anydpiDir, "ic_launcher.xml"), adaptiveXml);
+            fs.writeFileSync(path.join(anydpiDir, "ic_launcher_round.xml"), adaptiveXml);
+
+            console.log("✅ Generated icons in mipmap-xxxhdpi:", fs.readdirSync(path.join(resDir, "mipmap-xxxhdpi")));
+          })().catch((err) => {
+            console.error(err);
+            process.exit(1);
+          });
+          EOF
+
+      - name: Build Debug APK
+        working-directory: android
         run: |
-          cd android
           chmod +x gradlew
-          ./gradlew assembleRelease --max-workers=2
+          ./gradlew assembleDebug
 
-      - name: Sign Release APK
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: |
-          SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          BUILD_TOOLS_DIR=$(ls -d "$SDK_DIR/build-tools/"* | sort -V | tail -n 1)
-          echo "Using build tools: $BUILD_TOOLS_DIR"
-
-          echo "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > release.keystore
-
-          UNSIGNED_APK=$(find android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
-          echo "Found APK: $UNSIGNED_APK"
-
-          "$BUILD_TOOLS_DIR/zipalign" -p 4 "$UNSIGNED_APK" app-aligned.apk
-
-          "$BUILD_TOOLS_DIR/apksigner" sign \
-            --ks release.keystore \
-            --ks-pass "env:KEYSTORE_PASSWORD" \
-            --key-pass "env:KEY_PASSWORD" \
-            --out app-release-signed.apk \
-            app-aligned.apk
-
-          "$BUILD_TOOLS_DIR/apksigner" verify --verbose app-release-signed.apk
-          rm -f release.keystore app-aligned.apk
-
-      - name: Upload Signed APK
+      - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: app-release-signed
-          path: app-release-signed.apk
+          name: nibras-almaarefah-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
