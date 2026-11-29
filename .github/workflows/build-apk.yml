@@ -75,16 +75,36 @@ jobs:
             fs.writeFileSync(p, xml, "utf8");
           '
 
-      - name: Generate App Icon (if icon.png or icon-512.png exists)
+      - name: Generate App Icon & Fix Adaptive Background
         run: |
           SRC_ICON=""
           if [ -f "icon.png" ]; then SRC_ICON="icon.png"; elif [ -f "icon-512.png" ]; then SRC_ICON="icon-512.png"; fi
           if [ -n "$SRC_ICON" ]; then
             mkdir -p assets
             cp "$SRC_ICON" assets/icon-only.png
-            cp "$SRC_ICON" assets/icon-foreground.png
             npx -y @capacitor/assets generate --android --iconBackgroundColor '#2563eb' || true
           fi
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const resDir = "android/app/src/main/res";
+            const bgColorXml = path.join(resDir, "values", "ic_launcher_background.xml");
+            fs.mkdirSync(path.join(resDir, "values"), { recursive: true });
+            if (!fs.existsSync(bgColorXml)) {
+              fs.writeFileSync(bgColorXml, "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<resources>\n    <color name=\"ic_launcher_background\">#2563eb</color>\n</resources>\n");
+            }
+            const hasMipmapBg = fs.existsSync(path.join(resDir, "mipmap-hdpi", "ic_launcher_background.png"))
+              || fs.existsSync(path.join(resDir, "mipmap-hdpi", "ic_launcher_background.webp"));
+            if (!hasMipmapBg) {
+              for (const f of ["ic_launcher.xml", "ic_launcher_round.xml"]) {
+                const fp = path.join(resDir, "mipmap-anydpi-v26", f);
+                if (fs.existsSync(fp)) {
+                  const updated = fs.readFileSync(fp, "utf8").replace(/@mipmap\/ic_launcher_background/g, "@color/ic_launcher_background");
+                  fs.writeFileSync(fp, updated, "utf8");
+                }
+              }
+            }
+          '
 
       - name: Sync Capacitor Android
         run: npx cap sync android
