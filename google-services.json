@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "620324501176",
+    "project_id": "alkouda-portal",
+    "storage_bucket": "alkouda-portal.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:620324501176:android:96b60704671fa6eff0a64d",
+        "android_client_info": {
+          "package_name": "com.nibras.almaarefah"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDYkqC2HaOFMPpbgBY8LSb2ESLZFS7t4UA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
