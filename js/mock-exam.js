@@ -1,8 +1,9 @@
-// Nibras Al-Maarefah — Official Mock Exam Simulator & Offline Study Packs (V37)
+// Nibras Al-Maarefah — Official Mock Exam Simulator & Offline Study Packs (Strict Subject Isolation + AI Generator)
 import {
     db,
     appData,
     currentLoggedInUser,
+    gradeNames,
     reverseGradeNames,
     escapeHtml,
     normalizeQuizQuestions,
@@ -15,38 +16,197 @@ import {
 const MOCK_REWARD_GEMS = 30;
 const MOCK_MAX_REWARDED_DAY = 2;
 
+const DEFAULT_ME_SUBJECTS = {
+    p: ['اللغة العربية', 'الرياضيات', 'العلوم', 'اللغة الإنجليزية', 'التربية الإسلامية', 'الدراسات الاجتماعية'],
+    m: ['اللغة العربية', 'الرياضيات', 'العلوم', 'اللغة الإنجليزية', 'التربية الإسلامية', 'التاريخ', 'الجغرافيا'],
+    s_sci: ['الفيزياء', 'الكيمياء', 'الرياضيات', 'الأحياء', 'اللغة العربية', 'اللغة الإنجليزية', 'علوم الحاسوب', 'التربية الإسلامية'],
+    s_lit: ['اللغة العربية', 'اللغة الإنجليزية', 'الرياضيات الأساسية', 'التاريخ', 'الجغرافيا', 'الدراسات الإسلامية', 'الاقتصاد'],
+    u: ['اللغة الإنجليزية', 'علوم الحاسوب', 'الفيزياء', 'الكيمياء', 'الرياضيات', 'الأحياء والطب']
+};
+
 const OFFLINE_FALLBACK_BANK = [
+    // اللغة الإنجليزية (بنك مستقل وموسّع)
+    { subject: 'اللغة الإنجليزية', q: 'Choose the correct form: "She ____ to school every morning."', options: ['go', 'goes', 'going', 'gone'], correctIndex: 1 },
+    { subject: 'اللغة الإنجليزية', q: 'The past tense of the irregular verb "write" is:', options: ['writed', 'written', 'wrote', 'writing'], correctIndex: 2 },
+    { subject: 'اللغة الإنجليزية', q: 'They have lived in Sudan ____ ten years.', options: ['since', 'for', 'from', 'during'], correctIndex: 1 },
+    { subject: 'اللغة الإنجليزية', q: 'If I ____ enough money, I would buy a new laptop.', options: ['have', 'had', 'has', 'having'], correctIndex: 1 },
+    { subject: 'اللغة الإنجليزية', q: 'The book ____ by a famous Sudanese author in 1966.', options: ['wrote', 'was written', 'is writing', 'has wrote'], correctIndex: 1 },
+    { subject: 'اللغة الإنجليزية', q: 'Which word is a synonym for "enormous"?', options: ['tiny', 'huge', 'narrow', 'weak'], correctIndex: 1 },
+    { subject: 'اللغة الإنجليزية', q: 'He is very good ____ solving math problems.', options: ['in', 'on', 'at', 'with'], correctIndex: 2 },
+    { subject: 'اللغة الإنجليزية', q: 'By the time we arrived at the station, the train ____.', options: ['leaves', 'has left', 'had left', 'will leave'], correctIndex: 2 },
+    { subject: 'اللغة الإنجليزية', q: 'Choose the correct comparative form: "This exam is ____ than the last one."', options: ['easy', 'more easy', 'easier', 'easiest'], correctIndex: 2 },
+    { subject: 'اللغة الإنجليزية', q: 'Neither Ahmed ____ Ali was absent yesterday.', options: ['or', 'nor', 'and', 'but'], correctIndex: 1 },
+    { subject: 'اللغة الإنجليزية', q: 'We look forward to ____ from you soon.', options: ['hear', 'hearing', 'heard', 'hears'], correctIndex: 1 },
+    { subject: 'اللغة الإنجليزية', q: 'The antonym of "generous" is:', options: ['kind', 'selfish', 'polite', 'brave'], correctIndex: 1 },
+    { subject: 'اللغة الإنجليزية', q: 'She asked me where I ____.', options: ['live', 'lived', 'do live', 'am live'], correctIndex: 1 },
+    { subject: 'اللغة الإنجليزية', q: 'You ____ wear a seatbelt while driving. It is the law.', options: ['must', 'might', 'could', 'would'], correctIndex: 0 },
+    { subject: 'اللغة الإنجليزية', q: 'There isn’t ____ sugar left in the jar.', options: ['many', 'few', 'much', 'several'], correctIndex: 2 },
+    // الفيزياء
     { subject: 'الفيزياء', q: 'تُقاس الطاقة الكهربائية في النظام الدولي بوحدة:', options: ['الجول (J)', 'الأمبير (A)', 'الأوم (Ω)', 'الفولت (V)'], correctIndex: 0 },
     { subject: 'الفيزياء', q: 'حسب قانون أوم، إذا زادت المقاومة للضعف عند ثبوت الجهد فإن شدة التيار:', options: ['تتضاعف', 'تقل إلى النصف', 'تبقى ثابتة', 'تنعدم'], correctIndex: 1 },
     { subject: 'الفيزياء', q: 'معدل تغيّر السرعة بالنسبة للزمن يُعرَّف بـ:', options: ['الإزاحة', 'العجلة (التسارع)', 'الكتلة', 'القدرة'], correctIndex: 1 },
+    { subject: 'الفيزياء', q: 'وحدة قياس القدرة الكهربائية هي:', options: ['النيوتن', 'الواط (W)', 'الكولوم', 'التسلا'], correctIndex: 1 },
+    // الكيمياء
     { subject: 'الكيمياء', q: 'العدد الذري للعنصر يساوي عدد:', options: ['النيوترونات', 'البروتونات في النواة', 'الكتل الذرية', 'الروابط التساهمية'], correctIndex: 1 },
     { subject: 'الكيمياء', q: 'المحلول الذي قيمته الهيدروجينية pH = 3 يُصنَّف بأنه:', options: ['حمضي', 'متعادل', 'قاعدي ضعيف', 'قاعدي قوي'], correctIndex: 0 },
+    { subject: 'الكيمياء', q: 'الرابطة التي تنشأ نتيجة تشارك ذرتين في زوج من الإلكترونات هي:', options: ['الأيونية', 'التساهمية', 'الفلزية', 'الهيدروجينية'], correctIndex: 1 },
+    // الرياضيات
     { subject: 'الرياضيات', q: 'إذا كان 2x + 6 = 18 فإن قيمة x تساوي:', options: ['4', '5', '6', '7'], correctIndex: 2 },
     { subject: 'الرياضيات', q: 'مشتقة الدالة f(x) = x³ بالنسبة لـ x هي:', options: ['3x', '3x²', 'x²', '2x³'], correctIndex: 1 },
     { subject: 'الرياضيات', q: 'مجموع زوايا المثلث الداخلية يساوي:', options: ['90°', '180°', '270°', '360°'], correctIndex: 1 },
+    // الأحياء
     { subject: 'الأحياء', q: 'تُعرف الميتوكندريا في الخلية بأنها مركز:', options: ['تخزين الماء', 'إنتاج الطاقة (ATP)', 'البناء الضوئي', 'الانقسام النووي'], correctIndex: 1 },
     { subject: 'الأحياء', q: 'الوعاء الدموي الذي ينقل الدم من القلب إلى أنحاء الجسم هو:', options: ['الوريد', 'الشريان', 'الشعيرات اللمفية', 'الصمام'], correctIndex: 1 },
+    // اللغة العربية
     { subject: 'اللغة العربية', q: 'علامة رفع جمع المذكر السالم هي:', options: ['الضمة', 'الألف', 'الواو', 'الياء'], correctIndex: 2 },
-    { subject: 'اللغة العربية', q: 'الفعل المضارع المنصوب بعد "أنْ" أو "لنْ" علامة نصبه الأصلية:', options: ['الفتحة', 'الضمة', 'السكون', 'الكسرة'], correctIndex: 0 },
-    { subject: 'اللغة الإنجليزية', q: 'Choose the correct form: "She ____ to school every morning."', options: ['go', 'goes', 'going', 'gone'], correctIndex: 1 },
-    { subject: 'اللغة الإنجليزية', q: 'The past tense of the irregular verb "write" is:', options: ['writed', 'written', 'wrote', 'writing'], correctIndex: 2 },
-    { subject: 'معلومات عامة', q: 'أطول نهر في قارة أفريقيا هو:', options: ['نهر الكونغو', 'نهر النيل', 'نهر النيجر', 'نهر الزمبيزي'], correctIndex: 1 }
+    { subject: 'اللغة العربية', q: 'الفعل المضارع المنصوب بعد "أنْ" أو "لنْ" علامة نصبه الأصلية:', options: ['الفتحة', 'الضمة', 'السكون', 'الكسرة'], correctIndex: 0 }
 ];
 
 let meQuestions = [];
-let meAnswers = {}; // { idx: chosenOptionIdx }
-let meFlagged = {}; // { idx: true }
+let meAnswers = {};
+let meFlagged = {};
 let meCurrentIdx = 0;
 let meTimerId = null;
 let meSecLeft = 0;
 let meActive = false;
 let meSubmitted = false;
 let meExamTitle = '';
+let meGenerating = false;
 
-// Offline Flashcards Viewer state
 let meOfflineCards = [];
 let meOfflineCardIdx = 0;
 let meOfflineCardFlipped = false;
+
+function normalizeSubj(s) {
+    return String(s || '').trim().toLowerCase()
+        .replace(/[إأآا]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/\s+/g, ' ');
+}
+
+function isEnglishSubj(s) {
+    const n = normalizeSubj(s);
+    return n.includes('انجليز') || n.includes('english') || n.includes('انقليز');
+}
+
+function subjMatches(a, b) {
+    if (!a || !b) return false;
+    if (isEnglishSubj(a) && isEnglishSubj(b)) return true;
+    const na = normalizeSubj(a);
+    const nb = normalizeSubj(b);
+    return na === nb || na.includes(nb) || nb.includes(na);
+}
+
+function shuffleArr(arr) {
+    const a = arr.slice();
+    for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = a[i]; a[i] = a[j]; a[j] = tmp;
+    }
+    return a;
+}
+
+function shuffleQOptions(item) {
+    const opts = Array.isArray(item.options) ? item.options.slice(0, 4).map(o => String(o || '').trim()) : [];
+    const correctIdx = Math.max(0, Math.min(opts.length - 1, Number(item.correctIndex) || 0));
+    const mixed = shuffleArr(opts.map((t, i) => ({ t, ok: i === correctIdx })));
+    return {
+        subject: item.subject || 'مادة عامة',
+        q: String(item.q || '').trim(),
+        options: mixed.map(x => x.t),
+        correctIndex: Math.max(0, mixed.findIndex(x => x.ok))
+    };
+}
+
+function getMeSeenKey() {
+    const uid = currentLoggedInUser ? String(currentLoggedInUser.id || 'guest') : 'guest';
+    return 'nibras_me_seen_v2_' + uid;
+}
+
+function getMeSeenList() {
+    try {
+        const raw = localStorage.getItem(getMeSeenKey());
+        const arr = raw ? JSON.parse(raw) : [];
+        return Array.isArray(arr) ? arr : [];
+    } catch (_) { return []; }
+}
+
+function recordMeSeen(questions) {
+    try {
+        const prev = getMeSeenList();
+        const added = (questions || []).map(x => String(x.q || '').trim().slice(0, 70)).filter(Boolean);
+        localStorage.setItem(getMeSeenKey(), JSON.stringify(Array.from(new Set([...added, ...prev])).slice(0, 150)));
+    } catch (_) {}
+}
+
+function parseAiMockJson(rawText, subjectFilter) {
+    let cleaned = String(rawText || '').trim().replace(/^```(?:json)?/i, '').replace(/```$/i, '').trim();
+    let arr = null;
+    try {
+        const p = JSON.parse(cleaned);
+        arr = Array.isArray(p) ? p : (p.questions || p.quiz || null);
+    } catch (_) {
+        const s = cleaned.indexOf('[');
+        const e = cleaned.lastIndexOf(']');
+        if (s >= 0 && e > s) {
+            arr = JSON.parse(cleaned.slice(s, e + 1).replace(/,\s*([}\]])/g, '$1'));
+        }
+    }
+    if (!Array.isArray(arr)) return [];
+    const wantEnglish = subjectFilter !== 'ALL' && isEnglishSubj(subjectFilter);
+    const out = [];
+    for (const it of arr) {
+        if (!it || !it.q || !Array.isArray(it.options) || it.options.length < 4) continue;
+        const qStr = String(it.q).trim();
+        if (wantEnglish && !/[A-Za-z]{3,}/.test(qStr)) continue;
+        const forcedSubj = (subjectFilter && subjectFilter !== 'ALL') ? subjectFilter : String(it.subject || 'مقرر دراسي').trim();
+        out.push(shuffleQOptions({
+            subject: forcedSubj,
+            q: qStr,
+            options: it.options.slice(0, 4),
+            correctIndex: Number(it.correctIndex) || 0
+        }));
+    }
+    return out;
+}
+
+async function generateAiMockBatch(gradeName, subjectVal, batchCount, diffKey, existingSnippets) {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return [];
+    const diffAr = diffKey === 'easy' ? 'سهل ومباشر' : (diffKey === 'hard' ? 'صعب وبمستوى امتحانات الشهادة والتميز' : 'متوسط ومتوازن');
+    const wantEnglish = subjectVal !== 'ALL' && isEnglishSubj(subjectVal);
+    const seed = Math.random().toString(36).slice(2, 8) + '-' + Date.now();
+    const avoid = [...existingSnippets, ...getMeSeenList()].slice(0, 20);
+
+    const sysPrompt = wantEnglish
+        ? 'You are a strict Sudanese English exam generator. Return ONLY a valid JSON array with ZERO markdown or extra text. Every single question and all 4 options MUST be strictly in English Language (Grammar, Tenses, Prepositions, Vocabulary, Reading, Sentence structure). NEVER output Arabic questions or any Physics/Math/Chemistry/Biology/History questions.'
+        : 'أنت مولّد امتحانات أكاديمي للمنهج السوداني. أعد مصفوفة JSON صالحة فقط بدون أي مقدمات أو ماركداون. كل عنصر يجب أن يحتوي على: subject, q, options (4 خيارات), correctIndex (0-3). التزم التزاماً صارماً بالمادة المطلوبة فقط ولا تخلط أي مادة أخرى.';
+
+    const userPrompt = wantEnglish
+        ? `Generate ${batchCount} unique English Language exam questions for level "${gradeName}", difficulty: ${diffKey}. Cover varied skills (Grammar, Verb Tenses, Prepositions, Vocabulary, Synonyms/Antonyms, Conditionals, Passive Voice, Reported Speech). Random seed: ${seed}.\n` +
+          (avoid.length ? `Do NOT repeat: ${avoid.join(' | ')}\n` : '') +
+          `Return ONLY JSON array: [{"subject":"اللغة الإنجليزية","q":"...","options":["...","...","...","..."],"correctIndex":0}]`
+        : `أنشئ ${batchCount} سؤال امتحان جديد وغير مكرر للصف "${gradeName}"، ` +
+          (subjectVal === 'ALL' ? 'متنوعة وموزعة على مواد الصف الدراسي' : `في مادة "${subjectVal}" فقط وحصراً (يُمنع إدخال أي سؤال من خارج مادة ${subjectVal})`) +
+          `، بدرجة صعوبة: ${diffAr}. رمز التنويع: ${seed}.\n` +
+          (avoid.length ? `لا تكرر هذه الأسئلة: ${avoid.join(' | ')}\n` : '') +
+          `أعد مصفوفة JSON فقط: [{"subject":"${subjectVal === 'ALL' ? 'اسم المادة' : subjectVal}","q":"...","options":["...","...","...","..."],"correctIndex":0}]`;
+
+    const payload = { message: userPrompt, prompt: userPrompt, systemInstruction: sysPrompt };
+    for (const url of ['/api/gemini', '/.netlify/functions/gemini']) {
+        try {
+            const res = await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            if (!res.ok) continue;
+            const data = await res.json();
+            const raw = data?.reply || data?.text || data?.response || '';
+            if (!raw) continue;
+            const parsed = parseAiMockJson(raw, subjectVal);
+            if (parsed.length > 0) return parsed;
+        } catch (_) {}
+    }
+    return [];
+}
 
 function getMeTodayKey() {
     const d = new Date();
@@ -77,16 +237,13 @@ function loadOfflinePack() {
     try {
         const raw = localStorage.getItem(getOfflinePackStorageKey());
         return raw ? JSON.parse(raw) : null;
-    } catch (e) {
-        return null;
-    }
+    } catch (e) { return null; }
 }
 
 function queueOfflineGems(amount) {
     if (!amount || amount <= 0) return;
     const key = getOfflinePendingGemsKey();
-    const prev = Number(localStorage.getItem(key) || 0);
-    localStorage.setItem(key, String(prev + amount));
+    localStorage.setItem(key, String(Number(localStorage.getItem(key) || 0) + amount));
 }
 
 async function syncOfflineEarnedGems() {
@@ -110,9 +267,6 @@ window.addEventListener('online', () => {
     setTimeout(() => syncOfflineEarnedGems(), 1200);
 });
 
-// =========================================================================
-// Save Grade Quizzes + Flashcards Locally (Offline Study Pack)
-// =========================================================================
 window.saveGradeOfflinePack = function() {
     if (!currentLoggedInUser) return;
     const gradeCode = reverseGradeNames[currentLoggedInUser.grade] || '';
@@ -121,8 +275,7 @@ window.saveGradeOfflinePack = function() {
 
     const packedQuestions = [];
     gradeQuizzes.forEach(qz => {
-        const norm = normalizeQuizQuestions(qz);
-        norm.forEach(item => {
+        normalizeQuizQuestions(qz).forEach(item => {
             if (item && item.q && Array.isArray(item.options) && item.options.length >= 2) {
                 packedQuestions.push({
                     subject: qz.subject || 'مقرر دراسي',
@@ -136,14 +289,9 @@ window.saveGradeOfflinePack = function() {
 
     const packedCards = [];
     gradeFlashcards.forEach(deck => {
-        const cards = Array.isArray(deck.cards) ? deck.cards : [];
-        cards.forEach(c => {
+        (Array.isArray(deck.cards) ? deck.cards : []).forEach(c => {
             if (c && c.front && c.back) {
-                packedCards.push({
-                    subject: deck.subject || deck.title || 'مراجعة',
-                    front: c.front,
-                    back: c.back
-                });
+                packedCards.push({ subject: deck.subject || deck.title || 'مراجعة', front: c.front, back: c.back });
             }
         });
     });
@@ -165,68 +313,72 @@ window.saveGradeOfflinePack = function() {
     }
 };
 
-function getAllAvailableMockQuestions(subjectFilter) {
-    const gradeCode = currentLoggedInUser ? (reverseGradeNames[currentLoggedInUser.grade] || '') : '';
-    const mapByKey = {};
+function getLocalMockQuestions(gradeCode, subjectFilter, existingKeys) {
+    const seenHistory = new Set(getMeSeenList().map(x => x.toLowerCase()));
+    const fresh = [];
+    const old = [];
 
-    // 1. Live Firestore quizzes for student grade
+    const addItem = (item) => {
+        if (!item || !item.q || !Array.isArray(item.options) || item.options.length < 2) return;
+        if (subjectFilter && subjectFilter !== 'ALL' && !subjMatches(item.subject, subjectFilter)) return;
+        const k = String(item.q).trim().toLowerCase();
+        if (existingKeys.has(k)) return;
+        existingKeys.add(k);
+        const mixed = shuffleQOptions({
+            ...item,
+            subject: (subjectFilter && subjectFilter !== 'ALL') ? subjectFilter : (item.subject || 'مادة عامة')
+        });
+        if (seenHistory.has(k.slice(0, 70))) old.push(mixed);
+        else fresh.push(mixed);
+    };
+
     (appData.quizzes || []).forEach(qz => {
         if (gradeCode && qz.grade && qz.grade !== gradeCode) return;
-        const norm = normalizeQuizQuestions(qz);
-        norm.forEach(item => {
-            if (item && item.q && Array.isArray(item.options) && item.options.length >= 2) {
-                const subj = qz.subject || 'مادة عامة';
-                const k = (subj + '|' + item.q).toLowerCase();
-                mapByKey[k] = {
-                    subject: subj,
-                    q: item.q,
-                    options: item.options.slice(0, 4),
-                    correctIndex: Number(item.correctIndex) || 0
-                };
-            }
+        normalizeQuizQuestions(qz).forEach(item => {
+            addItem({
+                subject: qz.subject || 'مادة عامة',
+                q: item.q,
+                options: item.options.slice(0, 4),
+                correctIndex: Number(item.correctIndex) || 0
+            });
         });
     });
 
-    // 2. Offline saved pack (works with zero internet!)
     const pack = loadOfflinePack();
     if (pack && Array.isArray(pack.questions)) {
-        pack.questions.forEach(item => {
-            if (!item || !item.q) return;
-            const k = ((item.subject || 'عام') + '|' + item.q).toLowerCase();
-            if (!mapByKey[k]) mapByKey[k] = item;
-        });
+        pack.questions.forEach(addItem);
     }
 
-    let pool = Object.values(mapByKey);
-    if (subjectFilter && subjectFilter !== 'ALL') {
-        pool = pool.filter(it => it.subject === subjectFilter);
-    }
+    shuffleArr(OFFLINE_FALLBACK_BANK).forEach(addItem);
 
-    // Shuffle
-    for (let i = pool.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        const tmp = pool[i]; pool[i] = pool[j]; pool[j] = tmp;
-    }
-
-    // Top up from built-in offline curriculum bank if needed
-    if (pool.length < 10) {
-        const fb = OFFLINE_FALLBACK_BANK.slice();
-        for (let i = fb.length - 1; i > 0; i--) {
-            const j = Math.floor(Math.random() * (i + 1));
-            const tmp = fb[i]; fb[i] = fb[j]; fb[j] = tmp;
-        }
-        fb.forEach(it => {
-            if (subjectFilter && subjectFilter !== 'ALL' && it.subject !== subjectFilter) return;
-            pool.push(it);
-        });
-        if (pool.length < 10) {
-            OFFLINE_FALLBACK_BANK.forEach(it => {
-                if (pool.length < 15) pool.push(it);
-            });
-        }
-    }
-    return pool;
+    return [...shuffleArr(fresh), ...shuffleArr(old)];
 }
+
+function getDefaultMeSubjectsForGrade(gradeCode) {
+    if (!gradeCode) return DEFAULT_ME_SUBJECTS.s_sci;
+    if (gradeCode.startsWith('p')) return DEFAULT_ME_SUBJECTS.p;
+    if (gradeCode.startsWith('m')) return DEFAULT_ME_SUBJECTS.m;
+    if (gradeCode === 's3_lit') return DEFAULT_ME_SUBJECTS.s_lit;
+    if (gradeCode.startsWith('u')) return DEFAULT_ME_SUBJECTS.u;
+    return DEFAULT_ME_SUBJECTS.s_sci;
+}
+
+function populateMeSubjects(gradeCode) {
+    const sel = document.getElementById('meSubjectSelect');
+    if (!sel) return;
+    const subjs = new Set(getDefaultMeSubjectsForGrade(gradeCode));
+    (appData.subjects || []).forEach(s => { if ((!gradeCode || s.grade === gradeCode) && s.name) subjs.add(s.name.trim()); });
+    (appData.quizzes || []).forEach(qz => { if ((!gradeCode || qz.grade === gradeCode) && qz.subject) subjs.add(qz.subject.trim()); });
+    const prev = sel.value;
+    sel.innerHTML = '<option value="ALL">🌐 امتحان شامل لكل مواد الصف</option>' +
+        Array.from(subjs).map(s => '<option value="' + escapeHtml(s) + '">📘 ' + escapeHtml(s) + '</option>').join('');
+    if (prev && Array.from(sel.options).some(o => o.value === prev)) sel.value = prev;
+}
+
+window.onMeGradeChanged = function() {
+    const g = document.getElementById('meGradeSelect')?.value || '';
+    populateMeSubjects(g);
+};
 
 window.openMockExamScreen = function() {
     if (typeof window.switchStudentScreen === 'function') {
@@ -242,6 +394,10 @@ function clearMockTimer() {
 window.renderMockExamLobby = function() {
     clearMockTimer();
     meActive = false;
+    meGenerating = false;
+
+    const btn = document.getElementById('meStartBtn');
+    if (btn) { btn.disabled = false; btn.innerText = '🚀 ابدأ الامتحان التجريبي الآن'; }
 
     const lobby = document.getElementById('meLobbyPane');
     const examPane = document.getElementById('meExamPane');
@@ -252,16 +408,13 @@ window.renderMockExamLobby = function() {
     if (resPane) resPane.style.display = 'none';
     if (offCardsPane) offCardsPane.style.display = 'none';
 
-    // Populate subjects dropdown
-    const sel = document.getElementById('meSubjectSelect');
-    if (sel) {
-        const allPool = getAllAvailableMockQuestions('ALL');
-        const subjs = Array.from(new Set(allPool.map(it => it.subject).filter(Boolean)));
-        sel.innerHTML = '<option value="ALL">🌐 امتحان شامل لكل مواد الصف</option>' +
-            subjs.map(s => '<option value="' + escapeHtml(s) + '">📘 ' + escapeHtml(s) + '</option>').join('');
+    const gradeSel = document.getElementById('meGradeSelect');
+    const myGradeCode = currentLoggedInUser ? (reverseGradeNames[currentLoggedInUser.grade] || 's3_sci') : 's3_sci';
+    if (gradeSel && Array.from(gradeSel.options).some(o => o.value === myGradeCode)) {
+        gradeSel.value = myGradeCode;
     }
+    populateMeSubjects(gradeSel ? gradeSel.value : myGradeCode);
 
-    // Update Offline Pack status card
     const pack = loadOfflinePack();
     const pendingGems = Number(localStorage.getItem(getOfflinePendingGemsKey()) || 0);
     const statusEl = document.getElementById('meOfflineStatusBox');
@@ -293,35 +446,72 @@ window.renderMockExamLobby = function() {
     }
 };
 
-window.startOfficialMockExam = function() {
+window.startOfficialMockExam = async function() {
+    if (meGenerating) return;
+    const gradeCode = document.getElementById('meGradeSelect')?.value || (currentLoggedInUser ? (reverseGradeNames[currentLoggedInUser.grade] || 's3_sci') : 's3_sci');
+    const gradeName = gradeNames[gradeCode] || (currentLoggedInUser?.grade || 'الثالث الثانوي - علمي');
     const subj = document.getElementById('meSubjectSelect')?.value || 'ALL';
     const count = Math.max(5, Math.min(30, Number(document.getElementById('meCountSelect')?.value || 10)));
+    const diffKey = document.getElementById('meDifficultySelect')?.value || 'medium';
     const mins = Math.max(5, Math.min(90, Number(document.getElementById('meTimeSelect')?.value || 15)));
 
-    const pool = getAllAvailableMockQuestions(subj);
-    meQuestions = pool.slice(0, Math.min(count, pool.length));
-    if (!meQuestions.length) {
-        return window.showToast('لا توجد أسئلة كافية لبدء الامتحان حالياً.', 'warning');
+    meGenerating = true;
+    const btn = document.getElementById('meStartBtn');
+    if (btn) { btn.disabled = true; btn.innerText = '⏳ جاري توليد أسئلة جديدة ومخصصة للمادة...'; }
+
+    try {
+        const existingKeys = new Set();
+        let collected = [];
+
+        const batches = count <= 12 ? [count] : (count <= 20 ? [10, count - 10] : [10, 10, count - 20]);
+        for (let b = 0; b < batches.length; b++) {
+            if (btn && batches.length > 1) {
+                btn.innerText = '⏳ جاري توليد الأسئلة (' + (b + 1) + '/' + batches.length + ')...';
+            }
+            const aiQs = await generateAiMockBatch(gradeName, subj, batches[b], diffKey, collected.map(x => x.q.slice(0, 60)));
+            for (const q of aiQs) {
+                const k = q.q.toLowerCase();
+                if (!existingKeys.has(k)) {
+                    existingKeys.add(k);
+                    collected.push(q);
+                }
+            }
+        }
+
+        if (collected.length < count) {
+            const localPool = getLocalMockQuestions(gradeCode, subj, existingKeys);
+            collected = collected.concat(localPool.slice(0, count - collected.length));
+        }
+
+        meQuestions = collected.slice(0, count);
+        if (!meQuestions.length) {
+            window.showToast('لا توجد أسئلة متوفرة لهذه المادة أوفلاين — اتصل بالإنترنت لتوليد امتحان جديد فوراً.', 'warning');
+            return;
+        }
+        recordMeSeen(meQuestions);
+
+        meAnswers = {};
+        meFlagged = {};
+        meCurrentIdx = 0;
+        meSecLeft = mins * 60;
+        meActive = true;
+        meSubmitted = false;
+        meExamTitle = subj === 'ALL' ? ('امتحان تجريبي شامل — ' + gradeName) : ('امتحان تجريبي — ' + subj + ' (' + gradeName + ')');
+
+        document.getElementById('meLobbyPane').style.display = 'none';
+        document.getElementById('meResultPane').style.display = 'none';
+        document.getElementById('meOfflineCardsPane').style.display = 'none';
+        document.getElementById('meExamPane').style.display = 'block';
+
+        const titleEl = document.getElementById('meActiveTitle');
+        if (titleEl) titleEl.innerText = meExamTitle;
+
+        renderMockQuestionView();
+        startMockCountdown();
+    } finally {
+        meGenerating = false;
+        if (btn) { btn.disabled = false; btn.innerText = '🚀 ابدأ الامتحان التجريبي الآن'; }
     }
-
-    meAnswers = {};
-    meFlagged = {};
-    meCurrentIdx = 0;
-    meSecLeft = mins * 60;
-    meActive = true;
-    meSubmitted = false;
-    meExamTitle = subj === 'ALL' ? ('امتحان تجريبي شامل — ' + (currentLoggedInUser?.grade || '')) : ('امتحان تجريبي — ' + subj);
-
-    document.getElementById('meLobbyPane').style.display = 'none';
-    document.getElementById('meResultPane').style.display = 'none';
-    document.getElementById('meOfflineCardsPane').style.display = 'none';
-    document.getElementById('meExamPane').style.display = 'block';
-
-    const titleEl = document.getElementById('meActiveTitle');
-    if (titleEl) titleEl.innerText = meExamTitle;
-
-    renderMockQuestionView();
-    startMockCountdown();
 };
 
 function startMockCountdown() {
@@ -361,7 +551,8 @@ function renderMockQuestionMap() {
 function renderMockQuestionView() {
     if (!meQuestions.length) return;
     const q = meQuestions[meCurrentIdx];
-    const letters = ['أ', 'ب', 'ج', 'د'];
+    const isEng = isEnglishSubj(q.subject);
+    const letters = isEng ? ['A', 'B', 'C', 'D'] : ['أ', 'ب', 'ج', 'د'];
     const chosen = meAnswers[meCurrentIdx];
 
     const cntEl = document.getElementById('meQProgressLbl');
@@ -374,13 +565,16 @@ function renderMockQuestionView() {
     }
 
     const qTextEl = document.getElementById('meQText');
-    if (qTextEl) qTextEl.innerText = q.q;
+    if (qTextEl) {
+        qTextEl.innerText = q.q;
+        qTextEl.dir = isEng ? 'ltr' : 'rtl';
+    }
 
     const optsEl = document.getElementById('meQOpts');
     if (optsEl) {
         optsEl.innerHTML = (q.options || []).map((opt, oIdx) => {
             const selectedCls = chosen === oIdx ? ' is-selected-sg' : '';
-            return '<button type="button" class="qb-opt-btn' + selectedCls + '" onclick="selectMockExamOption(' + oIdx + ')">' +
+            return '<button type="button" class="qb-opt-btn' + selectedCls + '" dir="' + (isEng ? 'ltr' : 'rtl') + '" onclick="selectMockExamOption(' + oIdx + ')">' +
                 '<span class="qb-opt-ltr">' + (letters[oIdx] || (oIdx + 1)) + '</span>' +
                 '<span>' + escapeHtml(opt) + '</span>' +
             '</button>';
@@ -467,7 +661,6 @@ window.submitOfficialMockExam = async function(isAuto = false) {
     const pct = Math.round((correctTotal / meQuestions.length) * 100);
     const wrongCount = meQuestions.length - correctTotal;
 
-    // Record for Certificate Generator
     const mockId = 'mock_' + Date.now();
     if (typeof window.recordLatestQuizCertificateData === 'function') {
         window.recordLatestQuizCertificateData({
@@ -482,7 +675,6 @@ window.submitOfficialMockExam = async function(isAuto = false) {
         });
     }
 
-    // Reward gems (online directly, or queued for offline sync!)
     let rewardMsg = '';
     if (pct >= 50 && currentLoggedInUser && currentLoggedInUser.role === 'student') {
         if (getMockRewardCountToday() < MOCK_MAX_REWARDED_DAY) {
@@ -504,7 +696,6 @@ window.submitOfficialMockExam = async function(isAuto = false) {
         }
     }
 
-    // Render detailed result + per-subject accuracy breakdown
     document.getElementById('meExamPane').style.display = 'none';
     const resPane = document.getElementById('meResultPane');
     if (resPane) {
@@ -541,9 +732,6 @@ window.submitOfficialMockExam = async function(isAuto = false) {
     }
 };
 
-// =========================================================================
-// Offline 3D Flashcards Study Mode
-// =========================================================================
 window.openOfflineFlashcardsMode = function() {
     const pack = loadOfflinePack();
     if (!pack || !Array.isArray(pack.cards) || !pack.cards.length) {

@@ -2311,19 +2311,49 @@
 <div>
 <span class="med-hero-pill">⚔️ تحدي مباشر لحظي عبر Firebase</span>
 <h3>نافس زملاء صفك واكسب +25 💎!</h3>
-<p>5 أسئلة سريعة بتوقيت 20 ثانية لكل سؤال + نقاط إضافية لسرعة الإجابة. أنشئ غرفة وتحدَّ صديقك عبر واتساب أو جرّب التحدي الفوري ضد البوت.</p>
+<p>اختر الصف والمادة وعدد الأسئلة ومستوى الصعوبة بأسئلة متجددة بالذكاء الاصطناعي بدون تكرار! أنشئ غرفة وتحدَّ صديقك عبر واتساب أو جرّب التحدي الفوري ضد البوت.</p>
 </div>
 </div>
 <div class="qb-grid">
 <div class="anat-card">
-<div class="anat-sec-title"><span>🔥 إنشاء تحدٍ جديد</span><span>5 أسئلة</span></div>
-<div class="tch-field" style="margin-bottom:10px;">
-<label>اختر المادة</label>
+<div class="anat-sec-title"><span>🔥 إنشاء تحدٍ جديد</span><span id="qbLobbyCountBadge">متجدد بالذكاء الاصطناعي ✨</span></div>
+<div class="tch-form-grid" style="margin-bottom:8px;">
+<div class="tch-field">
+<label>المستوى / الصف الدراسي</label>
+<select id="qbGradeSelect" class="tch-input" onchange="onQbGradeChanged()">
+<optgroup label="الابتدائي"><option value="p1">الأول الابتدائي</option><option value="p2">الثاني الابتدائي</option><option value="p3">الثالث الابتدائي</option><option value="p4">الرابع الابتدائي</option><option value="p5">الخامس الابتدائي</option><option value="p6">السادس الابتدائي</option></optgroup>
+<optgroup label="المتوسط"><option value="m1">الأول المتوسط</option><option value="m2">الثاني المتوسط</option><option value="m3">الثالث المتوسط</option></optgroup>
+<optgroup label="الثانوي"><option value="s1">الأول الثانوي</option><option value="s2">الثاني الثانوي</option><option value="s3_sci" selected>الثالث الثانوي - علمي</option><option value="s3_lit">الثالث الثانوي - أدبي</option></optgroup>
+<optgroup label="الجامعي"><option value="u1">المستوى الجامعي</option></optgroup>
+</select>
+</div>
+<div class="tch-field">
+<label>المادة الدراسية</label>
 <select id="qbSubjectSelect" class="tch-input"><option value="ALL">⚡ تحدي شامل لكل مواد الصف</option></select>
 </div>
+</div>
+<div class="tch-form-grid" style="margin-bottom:10px;">
+<div class="tch-field">
+<label>عدد الأسئلة</label>
+<select id="qbCountSelect" class="tch-input">
+<option value="5" selected>5 أسئلة (سريع)</option>
+<option value="10">10 أسئلة (متوسط)</option>
+<option value="15">15 سؤالاً (مكثف)</option>
+<option value="20">20 سؤالاً (ماراثون)</option>
+</select>
+</div>
+<div class="tch-field">
+<label>مستوى الصعوبة</label>
+<select id="qbDifficultySelect" class="tch-input">
+<option value="easy">🟢 سهل (25ث/سؤال)</option>
+<option value="medium" selected>🟡 متوسط (20ث/سؤال)</option>
+<option value="hard">🔴 صعب (15ث/سؤال)</option>
+</select>
+</div>
+</div>
 <div style="display:flex; flex-direction:column; gap:8px;">
-<button type="button" class="btn btn-danger" style="width:100%; padding:12px; font-size:14px;" onclick="createQuizBattleRoom()">⚔️ إنشاء غرفة وتحدي صديق</button>
-<button type="button" class="btn btn-primary" style="width:100%; padding:11px; font-size:13.5px;" onclick="startBotQuizBattle()">🤖 تحدٍ فوري ضد روبوت نبراس</button>
+<button id="qbCreateRoomBtn" type="button" class="btn btn-danger" style="width:100%; padding:12px; font-size:14px;" onclick="createQuizBattleRoom()">⚔️ إنشاء غرفة وتحدي صديق</button>
+<button id="qbBotBattleBtn" type="button" class="btn btn-primary" style="width:100%; padding:11px; font-size:13.5px;" onclick="startBotQuizBattle()">🤖 تحدٍ فوري ضد روبوت نبراس</button>
 </div>
 </div>
 <div class="anat-card">
@@ -2657,18 +2687,37 @@
 </div>
 <div id="meOfflineStatusBox" class="adm-panel" style="border-right:5px solid var(--success);"></div>
 <div class="anat-card" style="margin-bottom:24px;">
-<div class="anat-sec-title"><span>⚙️ إعداد جلسة محاكاة الامتحان</span></div>
+<div class="anat-sec-title"><span>⚙️ إعداد جلسة محاكاة الامتحان</span><span>✨ متجدد بالذكاء الاصطناعي</span></div>
 <div class="tch-form-grid">
 <div class="tch-field">
-<label>نطاق الامتحان</label>
+<label>الصف / المستوى الدراسي</label>
+<select id="meGradeSelect" class="tch-input" onchange="onMeGradeChanged()">
+<optgroup label="الابتدائي"><option value="p1">الأول الابتدائي</option><option value="p2">الثاني الابتدائي</option><option value="p3">الثالث الابتدائي</option><option value="p4">الرابع الابتدائي</option><option value="p5">الخامس الابتدائي</option><option value="p6">السادس الابتدائي</option></optgroup>
+<optgroup label="المتوسط"><option value="m1">الأول المتوسط</option><option value="m2">الثاني المتوسط</option><option value="m3">الثالث المتوسط</option></optgroup>
+<optgroup label="الثانوي"><option value="s1">الأول الثانوي</option><option value="s2">الثاني الثانوي</option><option value="s3_sci" selected>الثالث الثانوي - علمي</option><option value="s3_lit">الثالث الثانوي - أدبي</option></optgroup>
+<optgroup label="الجامعي"><option value="u1">المستوى الجامعي</option></optgroup>
+</select>
+</div>
+<div class="tch-field">
+<label>المادة / نطاق الامتحان</label>
 <select id="meSubjectSelect" class="tch-input"><option value="ALL">🌐 امتحان شامل لكل مواد الصف</option></select>
 </div>
+</div>
+<div class="tch-form-grid">
 <div class="tch-field">
 <label>عدد الأسئلة</label>
 <select id="meCountSelect" class="tch-input">
 <option value="10" selected>10 أسئلة (امتحان قصير)</option>
 <option value="20">20 سؤالاً (امتحان متوسط)</option>
 <option value="30">30 سؤالاً (امتحان شامل مكثف)</option>
+</select>
+</div>
+<div class="tch-field">
+<label>مستوى الصعوبة</label>
+<select id="meDifficultySelect" class="tch-input">
+<option value="easy">🟢 سهل (تأسيسي)</option>
+<option value="medium" selected>🟡 متوسط (امتحان مدرسي)</option>
+<option value="hard">🔴 صعب (شهادة وتميز)</option>
 </select>
 </div>
 </div>
@@ -2681,7 +2730,7 @@
 <option value="45">⏱️ 45 دقيقة</option>
 </select>
 </div>
-<button type="button" class="btn btn-primary" style="width:100%; padding:13px; font-size:15px;" onclick="startOfficialMockExam()">🚀 ابدأ الامتحان التجريبي الآن</button>
+<button id="meStartBtn" type="button" class="btn btn-primary" style="width:100%; padding:13px; font-size:15px;" onclick="startOfficialMockExam()">🚀 ابدأ الامتحان التجريبي الآن</button>
 </div>
 </div>
 

@@ -15,7 +15,7 @@ function getKeys(names) {
   for (const name of names) {
     const val = process.env[name];
     if (!val) continue;
-    for (const part of val.split(/[\n,]+/)) {
+    for (const part of val.split(/[\n,;]+/)) {
       const k = part.trim().replace(/^["']|["']$/g, "");
       if (k && !out.includes(k)) out.push(k);
     }
@@ -176,7 +176,7 @@ export default async function handler(req, res) {
 
     return res.status(200).json({
       ok: true,
-      version: "v25-auto-groq",
+      version: "v26-auto-groq-full",
       keysCount: geminiKeys.length,
       groqKeysCount: groqKeys.length,
       models: GEMINI_MODELS,
@@ -190,11 +190,60 @@ export default async function handler(req, res) {
 
   try {
     const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
-    const prompt = body.message || body.prompt || body.text || "";
-    const systemInstruction = body.systemInstruction || body.systemPrompt || body.system || "";
+    const prompt = String(body.message || body.prompt || body.text || "").trim();
     const history = body.history || body.messages || [];
-    const imageBase64 = body.imageBase64 || body.image || null;
-    const mimeType = body.mimeType || "image/jpeg";
+    const studentName = String(body.studentName || "").trim();
+    const studentGrade = String(body.studentGrade || "").trim();
+    const mode = String(body.mode || "").toLowerCase().trim();
+
+    // دعم كل صيغ الصور (سواء كائن {data, mimeType} أو string base64)
+    let imageBase64 = null;
+    let mimeType = body.imageMimeType || body.mimeType || "image/jpeg";
+    if (body.image && typeof body.image === "object" && body.image.data) {
+      imageBase64 = String(body.image.data).trim();
+      if (body.image.mimeType) mimeType = String(body.image.mimeType).trim();
+    } else if (typeof body.imageBase64 === "string" && body.imageBase64.trim()) {
+      imageBase64 = body.imageBase64.trim();
+    } else if (typeof body.image === "string" && body.image.trim()) {
+      imageBase64 = body.image.trim();
+    }
+    if (imageBase64 && imageBase64.startsWith("data:")) {
+      const m = imageBase64.match(/^data:([^;]+);base64,(.+)$/i);
+      if (m) {
+        mimeType = m[1].toLowerCase();
+        imageBase64 = m[2];
+      }
+    }
+
+    // تحديد التعليمات المنهجية (يدعم التخصيص المباشر من التحديات والامتحانات أو الوضع الافتراضي للمعلم الذكي)
+    let systemInstruction = body.systemInstruction || body.systemPrompt || body.system || "";
+    if (!systemInstruction) {
+      const isStudyGen = mode === "study_gen" || (prompt.includes('"flashcards"') && prompt.includes('"quiz"'));
+      const isWhiteboard = prompt.includes('"lessonTitle"') && prompt.includes('"steps"');
+      if (isStudyGen) {
+        systemInstruction = [
+          "أنت خبير تصميم اختبارات وبطاقات مراجعة تعليمية في منصة نبراس المعرفة.",
+          studentName ? `اسم المستخدم: ${studentName}.` : "",
+          studentGrade ? `الصف الدراسي: ${studentGrade}.` : "",
+          "أرجع كائن JSON صالح ومكتمل فقط بدون أي نص خارج JSON وبدون علامات markdown بالهيكل التالي:",
+          '{"title":"عنوان الدرس","subject":"اسم المادة","summary":"ملخص مركز","quiz":[{"q":"نص السؤال","options":["خيار 1","خيار 2","خيار 3","خيار 4"],"correctIndex":0,"explanation":"الشرح"}],"flashcards":[{"front":"السؤال","back":"الإجابة"}]}',
+        ].filter(Boolean).join("\n");
+      } else if (isWhiteboard) {
+        systemInstruction = [
+          "أنت أستاذ سوداني متميز وخبير بالمناهج الدراسية في منصة نبراس المعرفة.",
+          studentName ? `اسم الطالب: ${studentName}.` : "",
+          studentGrade ? `الصف الدراسي: ${studentGrade}.` : "",
+          "التزم بإرجاع كائن JSON صالح ومكتمل فقط وفق الهيكل المطلوب دون أي نص خارجه.",
+        ].filter(Boolean).join("\n");
+      } else {
+        systemInstruction = [
+          "أنت المعلم الذكي لمنصة نبراس المعرفة التعليمية، أستاذ متمكن وودود وذكي.",
+          studentName ? `اسم الطالب: ${studentName}.` : "",
+          studentGrade ? `الصف الدراسي: ${studentGrade}.` : "",
+          "اشرح الفكرة بوضوح وعمق مناسب لصف الطالب بأسلوب منظم ومشجع.",
+        ].filter(Boolean).join("\n");
+      }
+    }
 
     const errors = [];
 
@@ -216,8 +265,7 @@ export default async function handler(req, res) {
 
     // 2) التحويل الفوري إلى Groq مع اختيار تلقائي للنموذج المتاح
     for (let i = 0; i < groqKeys.length; i++) {
-      let modelsToTry = [...GROQ_MODELS];
-      for (const model of modelsToTry) {
+      for (const model of GROQ_MODELS) {
         const r = await callGroq(groqKeys[i], model, prompt, systemInstruction, history);
         if (r.ok) {
           return res.status(200).json({
@@ -232,7 +280,6 @@ export default async function handler(req, res) {
         if (r.status === 401 || r.status === 403) break;
       }
 
-      // إذا فشلت الأسماء الافتراضية، اجلب نموذجاً متاحاً تلقائياً من حساب Groq
       const liveModels = await getGroqAvailableModels(groqKeys[i]);
       if (liveModels.length > 0) {
         const r = await callGroq(groqKeys[i], liveModels[0], prompt, systemInstruction, history);

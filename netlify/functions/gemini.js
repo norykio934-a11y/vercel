@@ -14,9 +14,10 @@ const ALLOWED_IMAGE_MIMES = new Set([
 
 // الأولوية لنماذج Gemini الأحدث
 const SMART_MODELS = [
-  { name: "gemini-2.5-flash", supportsThinking: false },
-  { name: "gemini-2.5-flash-lite", supportsThinking: false },
-  { name: "gemini-2.0-flash", supportsThinking: false },
+  { name: "gemini-3.8-flash", supportsThinking: true },
+  { name: "gemini-3.8-flash-lite", supportsThinking: true },
+  { name: "gemini-3.5-flash", supportsThinking: true },
+  { name: "gemini-3.5-flash-lite", supportsThinking: true },
 ];
 
 // نماذج Groq الاحتياطية فائقة السرعة (ترد في ~1-2 ثانية)

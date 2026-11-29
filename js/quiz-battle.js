@@ -1,8 +1,9 @@
-// Nibras Al-Maarefah — Real-Time 1v1 Quiz Battle Arena (V32)
+// Nibras Al-Maarefah — Real-Time 1v1 Quiz Battle Arena (AI-Powered + Level/Count/Difficulty)
 import {
     db,
     appData,
     currentLoggedInUser,
+    gradeNames,
     reverseGradeNames,
     escapeHtml,
     normalizeQuizQuestions,
@@ -19,28 +20,50 @@ import {
     increment
 } from './core.js';
 
-const BATTLE_QUESTION_COUNT = 5;
-const BATTLE_SEC_PER_Q = 20;
 const BATTLE_WIN_GEMS = 25;
 const BATTLE_DRAW_GEMS = 12;
 const BATTLE_LOSS_GEMS = 8;
 const BATTLE_MAX_REWARDED_PER_DAY = 5;
 
+const DIFFICULTY_META = {
+    easy: { label: 'سهل 🟢', secPerQ: 25, botAcc: 0.55, promptAr: 'سهل ومباشر ومناسب للمراجعة التأسيسية' },
+    medium: { label: 'متوسط 🟡', secPerQ: 20, botAcc: 0.72, promptAr: 'متوسط الصعوبة يختبر الفهم والتطبيق' },
+    hard: { label: 'صعب 🔥', secPerQ: 15, botAcc: 0.85, promptAr: 'صعب وتنافسي بمستوى أسئلة التميز والامتحانات النهائية' }
+};
+
+const DEFAULT_STAGE_SUBJECTS = {
+    p: ['اللغة العربية', 'الرياضيات', 'العلوم', 'اللغة الإنجليزية', 'التربية الإسلامية', 'الدراسات الاجتماعية'],
+    m: ['اللغة العربية', 'الرياضيات', 'العلوم', 'اللغة الإنجليزية', 'التربية الإسلامية', 'التاريخ', 'الجغرافيا'],
+    s_sci: ['الفيزياء', 'الكيمياء', 'الرياضيات', 'الأحياء', 'اللغة العربية', 'اللغة الإنجليزية', 'علوم الحاسوب', 'التربية الإسلامية'],
+    s_lit: ['اللغة العربية', 'اللغة الإنجليزية', 'الرياضيات الأساسية', 'التاريخ', 'الجغرافيا', 'الدراسات الإسلامية', 'الاقتصاد'],
+    u: ['اللغة الإنجليزية', 'علوم الحاسوب', 'الفيزياء', 'الكيمياء', 'الرياضيات', 'الأحياء والطب']
+};
+
 const FALLBACK_BATTLE_BANK = [
-    { q: 'ما هي وحدة قياس القوة في النظام الدولي للوحدات (SI)؟', options: ['النيوتن (N)', 'الجول (J)', 'الواط (W)', 'الأمبير (A)'], correctIndex: 0 },
-    { q: 'ما الرمز الكيميائي لعنصر الصوديوم؟', options: ['So', 'Na', 'K', 'Sd'], correctIndex: 1 },
-    { q: 'في المثلث القائم الزاوية، مجموع مربعي ضلعي القائمة يساوي:', options: ['نصف الوتر', 'مربع الوتر', 'محيط المثلث', 'ضعف الوتر'], correctIndex: 1 },
-    { q: 'ما هو العضو المسؤول عن ضخ الدم المؤكسج إلى جميع أنحاء الجسم؟', options: ['الرئة اليمنى', 'الكبد', 'القلب', 'الكلية'], correctIndex: 2 },
-    { q: 'عاصمة السودان القومية هي:', options: ['بورتسودان', 'الخرطوم', 'مدني', 'الأبيض'], correctIndex: 1 },
-    { q: 'ناتج ضرب العدد 12 × 12 يساوي:', options: ['124', '144', '142', '154'], correctIndex: 1 },
-    { q: 'الغاز الأكثر وفرة في الغلاف الجوي للأرض هو:', options: ['الأكسجين', 'ثاني أكسيد الكربون', 'النيتروجين', 'الهيدروجين'], correctIndex: 2 },
-    { q: 'الجهاز المسؤول عن تنقية الدم وإنتاج البول في جسم الإنسان هو:', options: ['الجهاز الهضمي', 'الجهاز البولي', 'الجهاز التنفسي', 'الجهاز الليمفاوي'], correctIndex: 1 },
-    { q: 'أي من الآتي يُعد من حروف النصب للفعل المضارع؟', options: ['لم', 'لن', 'لا الناهية', 'من'], correctIndex: 1 },
-    { q: 'القانون الثاني لنيوتن في الحركة يُعبّر عنه بالعلاقة:', options: ['F = m × a', 'V = I × R', 'E = m × c²', 'P = F / A'], correctIndex: 0 }
+    { subject: 'الفيزياء', q: 'ما هي وحدة قياس القوة في النظام الدولي للوحدات (SI)؟', options: ['النيوتن (N)', 'الجول (J)', 'الواط (W)', 'الأمبير (A)'], correctIndex: 0 },
+    { subject: 'الفيزياء', q: 'القانون الثاني لنيوتن في الحركة يُعبّر عنه بالعلاقة:', options: ['F = m × a', 'V = I × R', 'E = m × c²', 'P = F / A'], correctIndex: 0 },
+    { subject: 'الفيزياء', q: 'وحدة قياس شدة التيار الكهربائي هي:', options: ['الفولت', 'الأوم', 'الأمبير', 'الكولوم'], correctIndex: 2 },
+    { subject: 'الكيمياء', q: 'ما الرمز الكيميائي لعنصر الصوديوم؟', options: ['So', 'Na', 'K', 'Sd'], correctIndex: 1 },
+    { subject: 'الكيمياء', q: 'الغاز الأكثر وفرة في الغلاف الجوي للأرض هو:', options: ['الأكسجين', 'ثاني أكسيد الكربون', 'النيتروجين', 'الهيدروجين'], correctIndex: 2 },
+    { subject: 'الكيمياء', q: 'الصيغة الكيميائية لحمض الكبريتيك هي:', options: ['HCl', 'H2SO4', 'HNO3', 'NaOH'], correctIndex: 1 },
+    { subject: 'الرياضيات', q: 'في المثلث القائم الزاوية، مجموع مربعي ضلعي القائمة يساوي:', options: ['نصف الوتر', 'مربع الوتر', 'محيط المثلث', 'ضعف الوتر'], correctIndex: 1 },
+    { subject: 'الرياضيات', q: 'ناتج ضرب العدد 12 × 12 يساوي:', options: ['124', '144', '142', '154'], correctIndex: 1 },
+    { subject: 'الرياضيات', q: 'إذا كان 3x - 9 = 12 فإن قيمة x تساوي:', options: ['5', '6', '7', '8'], correctIndex: 2 },
+    { subject: 'الأحياء', q: 'ما هو العضو المسؤول عن ضخ الدم المؤكسج إلى جميع أنحاء الجسم؟', options: ['الرئة اليمنى', 'الكبد', 'القلب', 'الكلية'], correctIndex: 2 },
+    { subject: 'الأحياء', q: 'الجهاز المسؤول عن تنقية الدم وإنتاج البول في جسم الإنسان هو:', options: ['الجهاز الهضمي', 'الجهاز البولي', 'الجهاز التنفسي', 'الجهاز الليمفاوي'], correctIndex: 1 },
+    { subject: 'اللغة العربية', q: 'أي من الآتي يُعد من حروف النصب للفعل المضارع؟', options: ['لم', 'لن', 'لا الناهية', 'من'], correctIndex: 1 },
+    { subject: 'اللغة العربية', q: 'علامة رفع المثنى هي:', options: ['الضمة', 'الواو', 'الألف', 'الياء'], correctIndex: 2 },
+    { subject: 'اللغة الإنجليزية', q: 'Choose the correct verb: "She ____ to school every day."', options: ['go', 'goes', 'going', 'gone'], correctIndex: 1 },
+    { subject: 'اللغة الإنجليزية', q: 'What is the past tense of the verb "buy"?', options: ['buyed', 'bought', 'buys', 'buying'], correctIndex: 1 },
+    { subject: 'اللغة الإنجليزية', q: 'They have lived in Khartoum ____ 2015.', options: ['for', 'since', 'from', 'at'], correctIndex: 1 },
+    { subject: 'اللغة الإنجليزية', q: 'The opposite (antonym) of "ancient" is:', options: ['old', 'modern', 'historic', 'past'], correctIndex: 1 },
+    { subject: 'اللغة الإنجليزية', q: 'If it rains tomorrow, we ____ stay at home.', options: ['would', 'will', 'had', 'were'], correctIndex: 1 },
+    { subject: 'اللغة الإنجليزية', q: 'She is interested ____ learning computer science.', options: ['on', 'at', 'in', 'with'], correctIndex: 2 },
+    { subject: 'التاريخ', q: 'عاصمة السودان القومية هي:', options: ['بورتسودان', 'الخرطوم', 'مدني', 'الأبيض'], correctIndex: 1 }
 ];
 
 let qbActiveCode = null;
-let qbRole = null; // 'host' | 'guest' | 'bot'
+let qbRole = null;
 let qbRoomData = null;
 let qbUnsubRoom = null;
 let qbUnsubOpenRooms = null;
@@ -50,9 +73,230 @@ let qbMyScore = 0;
 let qbMyCorrect = 0;
 let qbQuestionAnswered = false;
 let qbTimerInterval = null;
-let qbTimeLeft = BATTLE_SEC_PER_Q;
+let qbTimeLeft = 20;
 let qbRewardClaimedForCode = '';
 let qbBotTimer = null;
+let qbGenerating = false;
+
+function getRoomQuestionCount() {
+    if (qbRoomData && Array.isArray(qbRoomData.questions) && qbRoomData.questions.length > 0) {
+        return qbRoomData.questions.length;
+    }
+    return 5;
+}
+
+function getRoomSecPerQ() {
+    if (qbRoomData && Number(qbRoomData.secPerQ) >= 10) return Number(qbRoomData.secPerQ);
+    return 20;
+}
+
+function normalizeSubjectName(s) {
+    return String(s || '').trim().toLowerCase()
+        .replace(/[إأآا]/g, 'ا')
+        .replace(/ة/g, 'ه')
+        .replace(/ى/g, 'ي')
+        .replace(/\s+/g, ' ');
+}
+
+function isEnglishSubject(subjectName) {
+    const n = normalizeSubjectName(subjectName);
+    return n.includes('انجليز') || n.includes('english') || n.includes('انقليز');
+}
+
+function subjectsMatch(a, b) {
+    if (!a || !b) return false;
+    if (isEnglishSubject(a) && isEnglishSubject(b)) return true;
+    const na = normalizeSubjectName(a);
+    const nb = normalizeSubjectName(b);
+    return na === nb || na.includes(nb) || nb.includes(na);
+}
+
+function getSeenQuestionsList() {
+    try {
+        const uid = currentLoggedInUser ? String(currentLoggedInUser.id || 'g') : 'g';
+        const raw = localStorage.getItem('nibras_qb_seen_v2_' + uid);
+        const arr = raw ? JSON.parse(raw) : [];
+        return Array.isArray(arr) ? arr : [];
+    } catch (_) { return []; }
+}
+
+function recordSeenQuestions(questions) {
+    try {
+        const uid = currentLoggedInUser ? String(currentLoggedInUser.id || 'g') : 'g';
+        const prev = getSeenQuestionsList();
+        const added = (questions || []).map(x => String(x.q || '').trim().slice(0, 70)).filter(Boolean);
+        const merged = Array.from(new Set([...added, ...prev])).slice(0, 120);
+        localStorage.setItem('nibras_qb_seen_v2_' + uid, JSON.stringify(merged));
+    } catch (_) {}
+}
+
+function shuffleArray(arr) {
+    const a = arr.slice();
+    for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = a[i]; a[i] = a[j]; a[j] = tmp;
+    }
+    return a;
+}
+
+function shuffleQuestionOptions(item) {
+    const opts = Array.isArray(item.options) ? item.options.slice(0, 4).map(o => String(o || '').trim()) : [];
+    const correctIdx = Math.max(0, Math.min(opts.length - 1, Number(item.correctIndex) || 0));
+    const tagged = opts.map((text, idx) => ({ text, isCorrect: idx === correctIdx }));
+    const mixed = shuffleArray(tagged);
+    return {
+        q: String(item.q || '').trim(),
+        options: mixed.map(x => x.text),
+        correctIndex: Math.max(0, mixed.findIndex(x => x.isCorrect)),
+        subject: item.subject || 'تحدي'
+    };
+}
+
+function parseQuestionsJson(rawText, forcedSubject) {
+    let cleaned = String(rawText || '').trim();
+    cleaned = cleaned.replace(/^```(?:json)?/i, '').replace(/```$/i, '').trim();
+    let arr = null;
+    try {
+        const parsed = JSON.parse(cleaned);
+        arr = Array.isArray(parsed) ? parsed : (parsed.questions || parsed.quiz || null);
+    } catch (_) {
+        const start = cleaned.indexOf('[');
+        const end = cleaned.lastIndexOf(']');
+        if (start >= 0 && end > start) {
+            const slice = cleaned.slice(start, end + 1).replace(/,\s*([}\]])/g, '$1');
+            arr = JSON.parse(slice);
+        }
+    }
+    if (!Array.isArray(arr)) return [];
+    const wantEnglish = forcedSubject && forcedSubject !== 'ALL' && isEnglishSubject(forcedSubject);
+    const seen = new Set();
+    const out = [];
+    for (const item of arr) {
+        if (!item || !item.q || !Array.isArray(item.options) || item.options.length < 4) continue;
+        const qText = String(item.q).trim();
+        if (wantEnglish && !/[A-Za-z]{3,}/.test(qText)) continue;
+        const key = qText.toLowerCase();
+        if (!qText || seen.has(key)) continue;
+        seen.add(key);
+        const subj = (forcedSubject && forcedSubject !== 'ALL') ? forcedSubject : String(item.subject || 'تحدي').trim();
+        out.push(shuffleQuestionOptions({
+            q: qText,
+            options: item.options.slice(0, 4),
+            correctIndex: Number(item.correctIndex) || 0,
+            subject: subj
+        }));
+    }
+    return out;
+}
+
+async function fetchAiBattleQuestions(gradeName, subjectVal, count, diffKey) {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return [];
+    const diff = DIFFICULTY_META[diffKey] || DIFFICULTY_META.medium;
+    const isEng = subjectVal !== 'ALL' && isEnglishSubject(subjectVal);
+    const seenRecent = getSeenQuestionsList().slice(0, 18);
+    const seed = Math.random().toString(36).slice(2, 8) + '-' + Date.now();
+
+    const sysPrompt = isEng
+        ? 'You are an expert Sudanese curriculum English exam writer. Return ONLY a valid JSON array of multiple-choice questions with ZERO extra text or markdown. Every question and all 4 options MUST be 100% in English (Grammar, Vocabulary, Tenses, Prepositions, Idioms, Reading comprehension). NEVER include any other subject.'
+        : 'أنت خبير وضع اختبارات المنهج السوداني. أعد مصفوفة JSON صالحة فقط بدون أي نص إضافي أو علامات ماركداون. كل سؤال يحتوي على: q (نص السؤال)، options (مصفوفة من 4 خيارات مميزة)، correctIndex (رقم 0 إلى 3)، subject (اسم المادة).';
+
+    const userPrompt = isEng
+        ? `Generate ${count} brand-new, unique English Language multiple-choice questions for level "${gradeName}", difficulty: ${diffKey}. Cover varied areas (Grammar, Tenses, Prepositions, Vocabulary, Synonyms/Antonyms, Conditionals, Passive Voice). Seed: ${seed}.\n` +
+          (seenRecent.length ? `Do NOT repeat any of these previous questions: ${seenRecent.join(' | ')}\n` : '') +
+          `Return ONLY JSON array: [{"subject":"اللغة الإنجليزية","q":"...","options":["...","...","...","..."],"correctIndex":0}]`
+        : `أنشئ ${count} سؤالاً جديداً ومتنوعاً وغير مكرر للصف الدراسي "${gradeName}"، ` +
+          (subjectVal === 'ALL' ? 'شاملة لمواد هذا الصف المختلفة' : `في مادة "${subjectVal}" حصراً (يُمنع منعاً باتاً إدخال أي سؤال من مادة أخرى)`) +
+          `، بمستوى صعوبة: ${diff.promptAr}. رمز التنويع العشوائي: ${seed}.\n` +
+          (seenRecent.length ? `تجنب تكرار أي من هذه الأسئلة السابقة: ${seenRecent.join(' | ')}\n` : '') +
+          `أعد مصفوفة JSON فقط بهذا الشكل:\n[{"subject":"${subjectVal === 'ALL' ? 'اسم المادة' : subjectVal}","q":"نص السؤال","options":["خيار 1","خيار 2","خيار 3","خيار 4"],"correctIndex":0}]`;
+
+    const payload = { message: userPrompt, prompt: userPrompt, systemInstruction: sysPrompt };
+    const endpoints = ['/api/gemini', '/.netlify/functions/gemini'];
+
+    for (const url of endpoints) {
+        try {
+            const res = await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            if (!res.ok) continue;
+            const data = await res.json();
+            const raw = data?.reply || data?.text || data?.response || '';
+            if (!raw) continue;
+            const parsed = parseQuestionsJson(raw, subjectVal);
+            if (parsed.length > 0) return parsed;
+        } catch (_) {}
+    }
+    return [];
+}
+
+function pickLocalBattleQuestions(gradeCode, subjectFilter, neededCount, existingKeys) {
+    const seenHistory = new Set(getSeenQuestionsList().map(x => x.toLowerCase()));
+    const freshPool = [];
+    const oldPool = [];
+
+    const pushIfValid = (item) => {
+        if (!item || !item.q || !Array.isArray(item.options) || item.options.length < 2) return;
+        const key = String(item.q).trim().toLowerCase();
+        if (existingKeys.has(key)) return;
+        existingKeys.add(key);
+        const mixed = shuffleQuestionOptions(item);
+        if (seenHistory.has(key.slice(0, 70))) oldPool.push(mixed);
+        else freshPool.push(mixed);
+    };
+
+    (appData.quizzes || []).forEach(qz => {
+        if (gradeCode && qz.grade && qz.grade !== gradeCode) return;
+        if (subjectFilter && subjectFilter !== 'ALL' && !subjectsMatch(qz.subject, subjectFilter)) return;
+        normalizeQuizQuestions(qz).forEach(item => {
+            pushIfValid({
+                q: item.q,
+                options: item.options.slice(0, 4),
+                correctIndex: Number(item.correctIndex) || 0,
+                subject: qz.subject || subjectFilter || 'تحدي'
+            });
+        });
+    });
+
+    const fbFiltered = FALLBACK_BATTLE_BANK.filter(it =>
+        !subjectFilter || subjectFilter === 'ALL' || subjectsMatch(it.subject, subjectFilter)
+    );
+    shuffleArray(fbFiltered).forEach(pushIfValid);
+
+    return [...shuffleArray(freshPool), ...shuffleArray(oldPool)].slice(0, neededCount);
+}
+
+async function prepareBattleQuestions(gradeCode, gradeName, subjectVal, count, diffKey) {
+    const existingKeys = new Set();
+    let collected = [];
+
+    const batchSizes = count > 12 ? [Math.ceil(count / 2), Math.floor(count / 2)] : [count];
+    for (const bCount of batchSizes) {
+        const aiQs = await fetchAiBattleQuestions(gradeName, subjectVal, bCount, diffKey);
+        for (const q of aiQs) {
+            const k = q.q.toLowerCase();
+            if (!existingKeys.has(k)) {
+                existingKeys.add(k);
+                collected.push(q);
+            }
+        }
+    }
+
+    if (collected.length < count) {
+        const localMore = pickLocalBattleQuestions(gradeCode, subjectVal, count - collected.length, existingKeys);
+        collected = collected.concat(localMore);
+    }
+
+    if (collected.length < count && subjectVal === 'ALL') {
+        const general = pickLocalBattleQuestions('', 'ALL', count - collected.length, existingKeys);
+        collected = collected.concat(general);
+    }
+
+    const finalList = collected.slice(0, count);
+    if (finalList.length) recordSeenQuestions(finalList);
+    return finalList;
+}
 
 function getBattleTodayKey() {
     const d = new Date();
@@ -61,8 +305,7 @@ function getBattleTodayKey() {
 
 function getBattleRewardCountToday() {
     const uid = currentLoggedInUser ? String(currentLoggedInUser.id || 'g') : 'g';
-    const key = 'nibras_qb_rewards_' + uid + '_' + getBattleTodayKey();
-    return Number(localStorage.getItem(key) || 0);
+    return Number(localStorage.getItem('nibras_qb_rewards_' + uid + '_' + getBattleTodayKey()) || 0);
 }
 
 function bumpBattleRewardCountToday() {
@@ -74,48 +317,48 @@ function bumpBattleRewardCountToday() {
 function generateBattleCode() {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     let out = 'NB';
-    for (let i = 0; i < 4; i++) {
-        out += chars[Math.floor(Math.random() * chars.length)];
-    }
+    for (let i = 0; i < 4; i++) out += chars[Math.floor(Math.random() * chars.length)];
     return out;
 }
 
-function pickBattleQuestions(gradeCode, subjectFilter) {
-    const pool = [];
-    (appData.quizzes || []).forEach(qz => {
-        if (gradeCode && qz.grade && qz.grade !== gradeCode) return;
-        if (subjectFilter && subjectFilter !== 'ALL' && qz.subject !== subjectFilter) return;
-        const norm = normalizeQuizQuestions(qz);
-        norm.forEach(item => {
-            if (item && item.q && Array.isArray(item.options) && item.options.length >= 2) {
-                pool.push({
-                    q: item.q,
-                    options: item.options.slice(0, 4),
-                    correctIndex: Number(item.correctIndex) || 0,
-                    subject: qz.subject || 'تحدي'
-                });
-            }
-        });
-    });
+function getDefaultSubjectsForGrade(gradeCode) {
+    if (!gradeCode) return DEFAULT_STAGE_SUBJECTS.s_sci;
+    if (gradeCode.startsWith('p')) return DEFAULT_STAGE_SUBJECTS.p;
+    if (gradeCode.startsWith('m')) return DEFAULT_STAGE_SUBJECTS.m;
+    if (gradeCode === 's3_lit') return DEFAULT_STAGE_SUBJECTS.s_lit;
+    if (gradeCode.startsWith('u')) return DEFAULT_STAGE_SUBJECTS.u;
+    return DEFAULT_STAGE_SUBJECTS.s_sci;
+}
 
-    // Shuffle pool
-    for (let i = pool.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        const tmp = pool[i]; pool[i] = pool[j]; pool[j] = tmp;
-    }
+function populateQbSubjectsForGrade(gradeCode) {
+    const sel = document.getElementById('qbSubjectSelect');
+    if (!sel) return;
+    const subjs = new Set(getDefaultSubjectsForGrade(gradeCode));
+    (appData.subjects || []).forEach(s => { if ((!gradeCode || s.grade === gradeCode) && s.name) subjs.add(s.name.trim()); });
+    (appData.quizzes || []).forEach(qz => { if ((!gradeCode || qz.grade === gradeCode) && qz.subject) subjs.add(qz.subject.trim()); });
+    const prevVal = sel.value;
+    sel.innerHTML = '<option value="ALL">⚡ تحدي شامل لكل مواد الصف</option>' +
+        Array.from(subjs).map(s => '<option value="' + escapeHtml(s) + '">📘 ' + escapeHtml(s) + '</option>').join('');
+    if (prevVal && Array.from(sel.options).some(o => o.value === prevVal)) sel.value = prevVal;
+}
 
-    const chosen = pool.slice(0, BATTLE_QUESTION_COUNT);
-    if (chosen.length < BATTLE_QUESTION_COUNT) {
-        const fb = FALLBACK_BATTLE_BANK.slice();
-        for (let i = fb.length - 1; i > 0; i--) {
-            const j = Math.floor(Math.random() * (i + 1));
-            const tmp = fb[i]; fb[i] = fb[j]; fb[j] = tmp;
-        }
-        while (chosen.length < BATTLE_QUESTION_COUNT && fb.length > 0) {
-            chosen.push(fb.pop());
-        }
+window.onQbGradeChanged = function() {
+    const g = document.getElementById('qbGradeSelect')?.value || '';
+    populateQbSubjectsForGrade(g);
+};
+
+function setBattleButtonsLoading(loading) {
+    qbGenerating = loading;
+    const cBtn = document.getElementById('qbCreateRoomBtn');
+    const bBtn = document.getElementById('qbBotBattleBtn');
+    if (cBtn) {
+        cBtn.disabled = loading;
+        cBtn.innerText = loading ? '⏳ جاري تجهيز أسئلة جديدة...' : '⚔️ إنشاء غرفة وتحدي صديق';
     }
-    return chosen;
+    if (bBtn) {
+        bBtn.disabled = loading;
+        bBtn.innerText = loading ? '⏳ جاري توليد التحدي...' : '🤖 تحدٍ فوري ضد روبوت نبراس';
+    }
 }
 
 function clearBattleTimers() {
@@ -130,14 +373,13 @@ function detachBattleListeners() {
 
 function attachOpenBattleRoomsListener() {
     if (qbUnsubOpenRooms) { qbUnsubOpenRooms(); qbUnsubOpenRooms = null; }
-    const gradeCode = currentLoggedInUser ? (reverseGradeNames[currentLoggedInUser.grade] || '') : '';
     try {
         const qRef = query(collection(db, "quiz_battles"), where("status", "==", "waiting"));
         qbUnsubOpenRooms = onSnapshot(qRef, (snap) => {
-            const cutoff = Date.now() - 1000 * 60 * 30; // last 30 min
+            const cutoff = Date.now() - 1000 * 60 * 30;
             qbOpenRooms = snap.docs
                 .map(d => ({ code: d.id, ...d.data() }))
-                .filter(r => (r.createdAt || 0) >= cutoff && (!gradeCode || !r.grade || r.grade === gradeCode))
+                .filter(r => (r.createdAt || 0) >= cutoff)
                 .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
             renderOpenBattleRoomsList();
         }, (err) => console.warn("quiz_battles lobby listener:", err));
@@ -150,18 +392,20 @@ function renderOpenBattleRoomsList() {
     const myId = currentLoggedInUser ? String(currentLoggedInUser.id || '') : '';
     const available = qbOpenRooms.filter(r => r.hostId !== myId);
     if (!available.length) {
-        el.innerHTML = '<div style="text-align:center; padding:18px 10px; font-size:12.5px; font-weight:700; color:var(--text-muted);">لا توجد تحديات مفتوحة في صفك حالياً — أنشئ غرفة وتحدَّ صديقك أو جرّب التحدي الفوري ضد البوت! ⚡</div>';
+        el.innerHTML = '<div style="text-align:center; padding:18px 10px; font-size:12.5px; font-weight:700; color:var(--text-muted);">لا توجد تحديات مفتوحة حالياً — أنشئ غرفة وتحدَّ صديقك أو جرّب التحدي الفوري ضد البوت! ⚡</div>';
         return;
     }
-    el.innerHTML = available.map(r =>
-        '<div class="qb-room-row">' +
+    el.innerHTML = available.map(r => {
+        const qCnt = Array.isArray(r.questions) ? r.questions.length : 5;
+        const dLbl = r.difficultyLabel || 'متوسط 🟡';
+        return '<div class="qb-room-row">' +
             '<div style="min-width:0; flex:1;">' +
                 '<div style="font-size:14px; font-weight:900; color:var(--text-dark);">⚔️ ' + escapeHtml(r.hostName || 'طالب') + ' ينتظر منافساً</div>' +
-                '<div style="font-size:11.5px; font-weight:700; color:var(--text-muted);">📘 ' + escapeHtml(r.subjectLabel || 'تحدي شامل') + ' • الكود: <b style="direction:ltr; font-family:monospace;">' + escapeHtml(r.code) + '</b></div>' +
+                '<div style="font-size:11.5px; font-weight:700; color:var(--text-muted);">📘 ' + escapeHtml(r.subjectLabel || 'تحدي شامل') + ' • ' + escapeHtml(r.gradeName || '') + ' • ' + qCnt + ' أسئلة • ' + escapeHtml(dLbl) + ' • <b style="direction:ltr; font-family:monospace;">' + escapeHtml(r.code) + '</b></div>' +
             '</div>' +
             '<button type="button" class="btn btn-primary btn-sm" style="width:auto; padding:8px 14px;" onclick="joinQuizBattleByCode(\'' + escapeHtml(r.code) + '\')">اقبل التحدي 🔥</button>' +
-        '</div>'
-    ).join('');
+        '</div>';
+    }).join('');
 }
 
 window.openQuizBattleScreen = function() {
@@ -173,6 +417,7 @@ window.openQuizBattleScreen = function() {
 
 window.renderQuizBattleLobby = function() {
     detachBattleListeners();
+    setBattleButtonsLoading(false);
     qbActiveCode = null;
     qbRole = null;
     qbRoomData = null;
@@ -186,58 +431,66 @@ window.renderQuizBattleLobby = function() {
     if (arena) arena.style.display = 'none';
     if (result) result.style.display = 'none';
 
-    // Fill subject dropdown from grade's quizzes
-    const sel = document.getElementById('qbSubjectSelect');
-    if (sel) {
-        const gradeCode = currentLoggedInUser ? (reverseGradeNames[currentLoggedInUser.grade] || '') : '';
-        const subjs = new Set();
-        (appData.quizzes || []).forEach(qz => {
-            if ((!gradeCode || qz.grade === gradeCode) && qz.subject) subjs.add(qz.subject);
-        });
-        sel.innerHTML = '<option value="ALL">⚡ تحدي شامل لكل مواد الصف</option>' +
-            Array.from(subjs).map(s => '<option value="' + escapeHtml(s) + '">📘 ' + escapeHtml(s) + '</option>').join('');
+    const gradeSel = document.getElementById('qbGradeSelect');
+    const myGradeCode = currentLoggedInUser ? (reverseGradeNames[currentLoggedInUser.grade] || 's3_sci') : 's3_sci';
+    if (gradeSel && Array.from(gradeSel.options).some(o => o.value === myGradeCode)) {
+        gradeSel.value = myGradeCode;
     }
-
+    populateQbSubjectsForGrade(gradeSel ? gradeSel.value : myGradeCode);
     attachOpenBattleRoomsListener();
 };
 
 window.createQuizBattleRoom = async function() {
-    if (!currentLoggedInUser || currentLoggedInUser.role !== 'student') return;
-    const gradeCode = reverseGradeNames[currentLoggedInUser.grade] || '';
+    if (qbGenerating || !currentLoggedInUser || currentLoggedInUser.role !== 'student') return;
+    const gradeCode = document.getElementById('qbGradeSelect')?.value || reverseGradeNames[currentLoggedInUser.grade] || 's3_sci';
+    const gradeName = gradeNames[gradeCode] || currentLoggedInUser.grade || 'الثالث الثانوي - علمي';
     const subjectVal = document.getElementById('qbSubjectSelect')?.value || 'ALL';
     const subjectLabel = subjectVal === 'ALL' ? 'تحدي شامل' : subjectVal;
-    const questions = pickBattleQuestions(gradeCode, subjectVal);
-    const code = generateBattleCode();
+    const count = Math.max(5, Math.min(20, Number(document.getElementById('qbCountSelect')?.value || 5)));
+    const diffKey = document.getElementById('qbDifficultySelect')?.value || 'medium';
+    const diffMeta = DIFFICULTY_META[diffKey] || DIFFICULTY_META.medium;
 
-    const payload = {
-        code: code,
-        grade: gradeCode,
-        gradeName: currentLoggedInUser.grade || '',
-        subjectLabel: subjectLabel,
-        status: 'waiting',
-        questions: questions,
-        hostId: String(currentLoggedInUser.id),
-        hostName: currentLoggedInUser.name || 'طالب',
-        hostScore: 0,
-        hostProgress: 0,
-        hostDone: false,
-        guestId: '',
-        guestName: '',
-        guestScore: 0,
-        guestProgress: 0,
-        guestDone: false,
-        createdAt: Date.now()
-    };
-
+    setBattleButtonsLoading(true);
     try {
+        const questions = await prepareBattleQuestions(gradeCode, gradeName, subjectVal, count, diffKey);
+        if (!questions.length) {
+            window.showToast('تعذر تجهيز أسئلة لهذه المادة الآن، تأكد من الاتصال بالإنترنت وحاول مجدداً.', 'warning');
+            return;
+        }
+        const code = generateBattleCode();
+        const payload = {
+            code: code,
+            grade: gradeCode,
+            gradeName: gradeName,
+            subjectLabel: subjectLabel,
+            difficulty: diffKey,
+            difficultyLabel: diffMeta.label,
+            secPerQ: diffMeta.secPerQ,
+            questionCount: questions.length,
+            status: 'waiting',
+            questions: questions,
+            hostId: String(currentLoggedInUser.id),
+            hostName: currentLoggedInUser.name || 'طالب',
+            hostScore: 0,
+            hostProgress: 0,
+            hostDone: false,
+            guestId: '',
+            guestName: '',
+            guestScore: 0,
+            guestProgress: 0,
+            guestDone: false,
+            createdAt: Date.now()
+        };
         await setDoc(doc(db, "quiz_battles", code), payload);
         qbActiveCode = code;
         qbRole = 'host';
         qbRewardClaimedForCode = '';
         subscribeToBattleRoom(code);
-        window.showToast('⚔️ تم إنشاء غرفة التحدي! شارك الكود ' + code + ' مع صديقك.', 'success');
+        window.showToast('⚔️ تم إنشاء غرفة التحدي (' + questions.length + ' أسئلة — ' + diffMeta.label + ')! الكود: ' + code, 'success');
     } catch (e) {
         window.showToast('تعذر إنشاء الغرفة الآن، تأكد من الاتصال بالإنترنت.', 'error');
+    } finally {
+        setBattleButtonsLoading(false);
     }
 };
 
@@ -279,54 +532,72 @@ window.joinQuizBattleByCode = async function(directCode) {
     }
 };
 
-window.startBotQuizBattle = function() {
-    if (!currentLoggedInUser) return;
+window.startBotQuizBattle = async function() {
+    if (qbGenerating || !currentLoggedInUser) return;
     detachBattleListeners();
-    const gradeCode = reverseGradeNames[currentLoggedInUser.grade] || '';
+    const gradeCode = document.getElementById('qbGradeSelect')?.value || reverseGradeNames[currentLoggedInUser.grade] || 's3_sci';
+    const gradeName = gradeNames[gradeCode] || currentLoggedInUser.grade || 'الثالث الثانوي - علمي';
     const subjectVal = document.getElementById('qbSubjectSelect')?.value || 'ALL';
     const subjectLabel = subjectVal === 'ALL' ? 'تحدي شامل' : subjectVal;
-    const questions = pickBattleQuestions(gradeCode, subjectVal);
+    const count = Math.max(5, Math.min(20, Number(document.getElementById('qbCountSelect')?.value || 5)));
+    const diffKey = document.getElementById('qbDifficultySelect')?.value || 'medium';
+    const diffMeta = DIFFICULTY_META[diffKey] || DIFFICULTY_META.medium;
 
-    qbActiveCode = 'BOT_' + Date.now();
-    qbRole = 'bot';
-    qbRewardClaimedForCode = '';
-    qbRoomData = {
-        code: qbActiveCode,
-        subjectLabel: subjectLabel,
-        status: 'active',
-        questions: questions,
-        hostId: String(currentLoggedInUser.id),
-        hostName: currentLoggedInUser.name || 'أنت',
-        hostScore: 0,
-        hostProgress: 0,
-        hostDone: false,
-        guestId: 'nibras_bot',
-        guestName: '🤖 روبوت نبراس السريع',
-        guestScore: 0,
-        guestProgress: 0,
-        guestDone: false
-    };
-
-    beginBattleMatchPlay();
-
-    // Simulate realistic smart opponent pacing
-    qbBotTimer = setInterval(() => {
-        if (!qbRoomData || qbRoomData.guestDone) {
-            if (qbBotTimer) { clearInterval(qbBotTimer); qbBotTimer = null; }
+    setBattleButtonsLoading(true);
+    try {
+        const questions = await prepareBattleQuestions(gradeCode, gradeName, subjectVal, count, diffKey);
+        if (!questions.length) {
+            window.showToast('تعذر تجهيز أسئلة لهذه المادة الآن، تأكد من الاتصال بالإنترنت.', 'warning');
             return;
         }
-        const botCorrect = Math.random() < 0.7;
-        qbRoomData.guestProgress = Math.min(BATTLE_QUESTION_COUNT, qbRoomData.guestProgress + 1);
-        if (botCorrect) qbRoomData.guestScore += (10 + Math.floor(Math.random() * 4));
-        if (qbRoomData.guestProgress >= BATTLE_QUESTION_COUNT) {
-            qbRoomData.guestDone = true;
-            if (qbBotTimer) { clearInterval(qbBotTimer); qbBotTimer = null; }
-        }
-        updateBattleScoreboardUI();
-        if (qbRoomData.hostDone && qbRoomData.guestDone) {
-            finishBattleAndShowResult();
-        }
-    }, 6500);
+        qbActiveCode = 'BOT_' + Date.now();
+        qbRole = 'bot';
+        qbRewardClaimedForCode = '';
+        qbRoomData = {
+            code: qbActiveCode,
+            gradeName: gradeName,
+            subjectLabel: subjectLabel,
+            difficulty: diffKey,
+            difficultyLabel: diffMeta.label,
+            secPerQ: diffMeta.secPerQ,
+            questionCount: questions.length,
+            status: 'active',
+            questions: questions,
+            hostId: String(currentLoggedInUser.id),
+            hostName: currentLoggedInUser.name || 'أنت',
+            hostScore: 0,
+            hostProgress: 0,
+            hostDone: false,
+            guestId: 'nibras_bot',
+            guestName: '🤖 روبوت نبراس',
+            guestScore: 0,
+            guestProgress: 0,
+            guestDone: false
+        };
+
+        beginBattleMatchPlay();
+
+        const totalQ = questions.length;
+        qbBotTimer = setInterval(() => {
+            if (!qbRoomData || qbRoomData.guestDone) {
+                if (qbBotTimer) { clearInterval(qbBotTimer); qbBotTimer = null; }
+                return;
+            }
+            const botCorrect = Math.random() < diffMeta.botAcc;
+            qbRoomData.guestProgress = Math.min(totalQ, qbRoomData.guestProgress + 1);
+            if (botCorrect) qbRoomData.guestScore += (10 + Math.floor(Math.random() * 4));
+            if (qbRoomData.guestProgress >= totalQ) {
+                qbRoomData.guestDone = true;
+                if (qbBotTimer) { clearInterval(qbBotTimer); qbBotTimer = null; }
+            }
+            updateBattleScoreboardUI();
+            if (qbRoomData.hostDone && qbRoomData.guestDone) {
+                finishBattleAndShowResult();
+            }
+        }, 6200);
+    } finally {
+        setBattleButtonsLoading(false);
+    }
 };
 
 function subscribeToBattleRoom(code) {
@@ -339,7 +610,6 @@ function subscribeToBattleRoom(code) {
             return;
         }
         qbRoomData = { code: snap.id, ...snap.data() };
-
         if (qbRoomData.status === 'waiting') {
             showBattleWaitingRoom(qbRoomData);
         } else if (qbRoomData.status === 'active') {
@@ -365,12 +635,13 @@ function showBattleWaitingRoom(room) {
     const codeEl = document.getElementById('qbWaitingCode');
     if (codeEl) codeEl.innerText = room.code || '';
     const subEl = document.getElementById('qbWaitingSub');
-    if (subEl) subEl.innerText = '📘 ' + (room.subjectLabel || 'تحدي شامل') + ' • ' + BATTLE_QUESTION_COUNT + ' أسئلة سريعة';
+    const qCnt = Array.isArray(room.questions) ? room.questions.length : 5;
+    if (subEl) subEl.innerText = '📘 ' + (room.subjectLabel || 'تحدي شامل') + ' • ' + (room.gradeName || '') + ' • ' + qCnt + ' أسئلة • ' + (room.difficultyLabel || 'متوسط');
 }
 
 window.shareBattleInviteWhatsApp = function() {
     if (!qbActiveCode) return;
-    const siteOrigin = (window.location.protocol === 'http:' || window.location.protocol === 'https:') ? window.location.origin : 'https://nibras-almaarefa.netlify.app';
+    const siteOrigin = (window.location.protocol === 'http:' || window.location.protocol === 'https:') ? window.location.origin : 'https://nibras-almaarefah.vercel.app';
     const msg = '⚔️ اتحداك في جولة 1 ضد 1 مباشرة على منصة نبراس المعرفة!\n🔑 كود الغرفة: ' + qbActiveCode + '\nادخل الآن واقبل التحدي:\n' + siteOrigin;
     window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank', 'noopener');
 };
@@ -402,6 +673,7 @@ function beginBattleMatchPlay() {
 
 function updateBattleScoreboardUI() {
     if (!qbRoomData) return;
+    const totalQ = getRoomQuestionCount();
     const isHost = (qbRole === 'host' || qbRole === 'bot');
     const myName = isHost ? qbRoomData.hostName : qbRoomData.guestName;
     const oppName = isHost ? (qbRoomData.guestName || 'المنافس') : (qbRoomData.hostName || 'المنافس');
@@ -419,7 +691,7 @@ function updateBattleScoreboardUI() {
     if (elMeS) elMeS.innerText = String(mySc || 0);
     if (elOppN) elOppN.innerText = (oppName || 'المنافس').split(' ')[0];
     if (elOppS) elOppS.innerText = String(oppSc || 0);
-    if (elOppP) elOppP.innerText = 'أجاب ' + (oppProg || 0) + '/' + BATTLE_QUESTION_COUNT;
+    if (elOppP) elOppP.innerText = 'أجاب ' + (oppProg || 0) + '/' + totalQ;
 }
 
 function renderCurrentBattleQuestion() {
@@ -433,7 +705,7 @@ function renderCurrentBattleQuestion() {
 
     const qObj = qbRoomData.questions[qbCurrentIdx];
     qbQuestionAnswered = false;
-    qbTimeLeft = BATTLE_SEC_PER_Q;
+    qbTimeLeft = getRoomSecPerQ();
 
     const qCounter = document.getElementById('qbQCounter');
     const qTimer = document.getElementById('qbQTimer');
@@ -442,17 +714,21 @@ function renderCurrentBattleQuestion() {
     const waitOpp = document.getElementById('qbWaitOppNotice');
 
     if (waitOpp) waitOpp.style.display = 'none';
-    if (qCounter) qCounter.innerText = 'السؤال ' + (qbCurrentIdx + 1) + ' من ' + qbRoomData.questions.length;
+    if (qCounter) qCounter.innerText = 'السؤال ' + (qbCurrentIdx + 1) + ' من ' + qbRoomData.questions.length + (qObj.subject ? ' • 📘 ' + qObj.subject : '');
     if (qTimer) {
         qTimer.innerText = '⏱️ ' + qbTimeLeft + 'ث';
         qTimer.className = 'qb-timer-pill';
     }
-    if (qText) qText.innerText = qObj.q || '';
+    const isEng = isEnglishSubject(qObj.subject || qbRoomData.subjectLabel);
+    if (qText) {
+        qText.innerText = qObj.q || '';
+        qText.dir = isEng ? 'ltr' : 'rtl';
+    }
 
-    const letters = ['أ', 'ب', 'ج', 'د'];
+    const letters = isEng ? ['A', 'B', 'C', 'D'] : ['أ', 'ب', 'ج', 'د'];
     if (qOpts) {
         qOpts.innerHTML = (qObj.options || []).map((opt, idx) =>
-            '<button type="button" class="qb-opt-btn" id="qbOpt_' + idx + '" onclick="answerBattleQuestion(' + idx + ')">' +
+            '<button type="button" class="qb-opt-btn" id="qbOpt_' + idx + '" dir="' + (isEng ? 'ltr' : 'rtl') + '" onclick="answerBattleQuestion(' + idx + ')">' +
                 '<span class="qb-opt-ltr">' + (letters[idx] || (idx + 1)) + '</span>' +
                 '<span>' + escapeHtml(opt) + '</span>' +
             '</button>'
@@ -533,14 +809,15 @@ window.answerBattleQuestion = async function(chosenIdx) {
 
 async function markMyBattleFinished() {
     if (!qbRoomData) return;
+    const totalQ = getRoomQuestionCount();
     const isHost = (qbRole === 'host' || qbRole === 'bot');
     if (isHost) qbRoomData.hostDone = true;
     else qbRoomData.guestDone = true;
 
     if (qbRole !== 'bot' && qbActiveCode) {
         const patch = isHost
-            ? { hostDone: true, hostScore: qbMyScore, hostProgress: BATTLE_QUESTION_COUNT }
-            : { guestDone: true, guestScore: qbMyScore, guestProgress: BATTLE_QUESTION_COUNT };
+            ? { hostDone: true, hostScore: qbMyScore, hostProgress: totalQ }
+            : { guestDone: true, guestScore: qbMyScore, guestProgress: totalQ };
         try { await updateDoc(doc(db, "quiz_battles", qbActiveCode), patch); } catch (e) {}
     }
 

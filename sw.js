@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nibras-pwa-v52';
+const CACHE_NAME = 'nibras-pwa-v53';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -52,6 +52,7 @@ self.addEventListener('fetch', (event) => {
   if (
     url.origin !== self.location.origin ||
     url.pathname.startsWith('/.netlify/') ||
+    url.pathname.startsWith('/api/') ||
     url.pathname.includes('firebase-messaging-sw.js')
   ) {
     return;

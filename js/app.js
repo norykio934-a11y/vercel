@@ -46,9 +46,16 @@ let __nibrasStarted = false;
                 return;
             }
 
-            const savedSession = sessionStorage.getItem('nibrasActiveUser');
+            const savedSession = localStorage.getItem('nibrasActiveUser') || sessionStorage.getItem('nibrasActiveUser');
             if (savedSession) {
-                try { const parsedUser = JSON.parse(savedSession); loginUserSession(parsedUser); } catch (e) { sessionStorage.removeItem('nibrasActiveUser'); }
+                try {
+                    const parsedUser = JSON.parse(savedSession);
+                    localStorage.setItem('nibrasActiveUser', JSON.stringify(parsedUser));
+                    loginUserSession(parsedUser);
+                } catch (e) {
+                    localStorage.removeItem('nibrasActiveUser');
+                    sessionStorage.removeItem('nibrasActiveUser');
+                }
             } else if (refParam && !localStorage.getItem('nibras_ref_claimed_device')) {
                 showRegister();
             }

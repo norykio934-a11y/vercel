@@ -1284,7 +1284,7 @@
                     const updatedMe = appData.users.find(u => u.docId === currentLoggedInUser.docId || u.id === currentLoggedInUser.id);
                     if (updatedMe) {
                         currentLoggedInUser = updatedMe;
-                        sessionStorage.setItem('nibrasActiveUser', JSON.stringify(updatedMe));
+                        try { localStorage.setItem('nibrasActiveUser', JSON.stringify(updatedMe)); } catch (_) {}
                         if (updatedMe.role === 'student') {
                             syncStudentProfileVisuals(updatedMe);
                             processDailyStreak(updatedMe);
@@ -1616,7 +1616,7 @@ ${link}`;
         function loginUserSession(foundUser) {
             try {
                 currentLoggedInUser = foundUser;
-                sessionStorage.setItem('nibrasActiveUser', JSON.stringify(foundUser));
+                try { localStorage.setItem('nibrasActiveUser', JSON.stringify(foundUser)); } catch (_) {}
                 
                 document.querySelectorAll('.dashboard, .auth-section, .view-section').forEach(d => {
                     d.classList.remove('active');
@@ -1679,7 +1679,7 @@ ${link}`;
                     if (typeof window.syncOfflineEarnedGems === 'function') window.syncOfflineEarnedGems();
                 } else {
                     targetDash = document.getElementById('login-section');
-                    sessionStorage.removeItem('nibrasActiveUser');
+                    localStorage.removeItem('nibrasActiveUser'); sessionStorage.removeItem('nibrasActiveUser');
                     showToast('خطأ: صلاحية الحساب غير معروفة.', 'error');
                 }
                 
@@ -1710,7 +1710,7 @@ ${link}`;
             } catch (error) {
                 console.error("Login Session Error: ", error);
                 alert("حدث خطأ في النظام: " + error.message);
-                sessionStorage.removeItem('nibrasActiveUser');
+                localStorage.removeItem('nibrasActiveUser'); sessionStorage.removeItem('nibrasActiveUser');
                 window.location.reload();
             }
         }
@@ -1720,7 +1720,7 @@ ${link}`;
            عن طريق مسح الجلسة وعمل Hard Reload لضمان تصفير جميع الخصائص والحركات 100%
         */
         window.logout = function() {
-            sessionStorage.removeItem('nibrasActiveUser');
+            localStorage.removeItem('nibrasActiveUser'); sessionStorage.removeItem('nibrasActiveUser');
             window.location.reload(); 
         };
 
