@@ -111,23 +111,41 @@ function subjectsMatch(a, b) {
     return na === nb || na.includes(nb) || nb.includes(na);
 }
 
-function getSeenQuestionsList() {
+function getQbSeenKey(gradeCode = '', subj = 'ALL') {
+    const uid = currentLoggedInUser ? String(currentLoggedInUser.id || 'g') : 'g';
+    const gKey = String(gradeCode || 'any').replace(/[^a-z0-9_]/gi, '');
+    const sKey = normalizeSubjectName(subj || 'ALL').replace(/[^a-z0-9\u0600-\u06FF]/gi, '_') || 'all';
+    return 'nibras_qb_seen_v3_' + uid + '_' + gKey + '_' + sKey;
+}
+
+function getSeenQuestionsList(gradeCode = '', subj = 'ALL') {
     try {
-        const uid = currentLoggedInUser ? String(currentLoggedInUser.id || 'g') : 'g';
-        const raw = localStorage.getItem('nibras_qb_seen_v2_' + uid);
+        const raw = localStorage.getItem(getQbSeenKey(gradeCode, subj));
         const arr = raw ? JSON.parse(raw) : [];
         return Array.isArray(arr) ? arr : [];
     } catch (_) { return []; }
 }
 
-function recordSeenQuestions(questions) {
+function recordSeenQuestions(questions, gradeCode = '', subj = 'ALL') {
     try {
-        const uid = currentLoggedInUser ? String(currentLoggedInUser.id || 'g') : 'g';
-        const prev = getSeenQuestionsList();
-        const added = (questions || []).map(x => String(x.q || '').trim().slice(0, 70)).filter(Boolean);
-        const merged = Array.from(new Set([...added, ...prev])).slice(0, 120);
-        localStorage.setItem('nibras_qb_seen_v2_' + uid, JSON.stringify(merged));
+        const prev = getSeenQuestionsList(gradeCode, subj);
+        const added = (questions || []).map(x => String(x.q || '').trim().slice(0, 95)).filter(Boolean);
+        const merged = Array.from(new Set([...added, ...prev])).slice(0, 160);
+        localStorage.setItem(getQbSeenKey(gradeCode, subj), JSON.stringify(merged));
     } catch (_) {}
+}
+
+function isQbSimilar(a, b) {
+    const na = normalizeSubjectName(a).replace(/[^\u0600-\u06FFa-z0-9\s]/gi, ' ').trim();
+    const nb = normalizeSubjectName(b).replace(/[^\u0600-\u06FFa-z0-9\s]/gi, ' ').trim();
+    if (!na || !nb) return false;
+    if (na === nb) return true;
+    const sa = new Set(na.split(' ').filter(w => w.length >= 2));
+    const sb = new Set(nb.split(' ').filter(w => w.length >= 2));
+    if (!sa.size || !sb.size) return false;
+    let inter = 0;
+    for (const w of sa) if (sb.has(w)) inter++;
+    return (inter / (sa.size + sb.size - inter)) >= 0.55;
 }
 
 function shuffleArray(arr) {
@@ -189,28 +207,53 @@ function parseQuestionsJson(rawText, forcedSubject) {
     return out;
 }
 
-async function fetchAiBattleQuestions(gradeName, subjectVal, count, diffKey) {
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) return [];
+async function fetchAiBattleQuestions(gradeCode, gradeName, subjectVal, count, diffKey, batchIdx = 0, extraAvoid = []) {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return { questions: [], sourceLabel: '', fromBook: false };
     const diff = DIFFICULTY_META[diffKey] || DIFFICULTY_META.medium;
     const isEng = subjectVal !== 'ALL' && isEnglishSubject(subjectVal);
-    const seenRecent = getSeenQuestionsList().slice(0, 32);
+    const seenRecent = [...extraAvoid, ...getSeenQuestionsList(gradeCode, subjectVal)].slice(0, 32);
     const seed = Math.random().toString(36).slice(2, 8) + '-' + Date.now();
 
+    let ctx = { contextText: '', hasExtractedBookText: false, hasRepoBooks: false, allowedSubjects: [], sourceLabel: '' };
+    if (typeof window.buildNibrasCurriculumContext === 'function') {
+        try {
+            const randSlice = Math.floor(Math.random() * 4) + batchIdx;
+            ctx = await window.buildNibrasCurriculumContext(gradeCode, subjectVal, {
+                sliceIndex: randSlice,
+                totalSlices: 4
+            });
+        } catch (e) {
+            console.warn('qb buildCurriculumContext:', e);
+        }
+    }
+
+    const strictBookRuleAr = ctx.hasExtractedBookText
+        ? 'قاعدة إلزامية قصوى: استخرج الأسئلة مباشرة من مقتطفات كتب المستودع المرفقة أدناه فقط، ويُمنع منعاً باتاً وضع أي سؤال من خارج هذا الصف أو من خارج المقرر المرفق.'
+        : 'قاعدة إلزامية قصوى: التزم التزاماً صارماً بكتب ومواد الصف الدراسي المحددة أدناه وبمقررات المنهج السوداني لهذا الصف فقط، ويُمنع منعاً باتاً إحضار أسئلة من صف آخر أو مادة غير مدرجة في المستودع.';
+
+    const strictBookRuleEn = ctx.hasExtractedBookText
+        ? 'STRICT RULE: Base every question directly on the provided repository book excerpt below for this exact grade. NEVER include questions outside this grade or curriculum.'
+        : 'STRICT RULE: Align every question strictly with the Sudanese curriculum and uploaded repository books for this exact grade.';
+
     const sysPrompt = isEng
-        ? 'You are an expert Sudanese curriculum English exam writer. Return ONLY a valid JSON array of multiple-choice questions with ZERO extra text or markdown. Every question and all 4 options MUST be 100% in English (Grammar, Vocabulary, Tenses, Prepositions, Idioms, Reading comprehension). NEVER include any other subject.'
-        : 'أنت خبير وضع اختبارات المنهج السوداني. أعد مصفوفة JSON صالحة فقط بدون أي نص إضافي أو علامات ماركداون. كل سؤال يحتوي على: q (نص السؤال)، options (مصفوفة من 4 خيارات مميزة)، correctIndex (رقم 0 إلى 3)، subject (اسم المادة).';
+        ? 'You are an expert Sudanese curriculum English exam writer. ' + strictBookRuleEn + ' Return ONLY a valid JSON array of multiple-choice questions with ZERO extra text or markdown. Every question and all 4 options MUST be 100% in English. NEVER include any other subject.'
+        : 'أنت خبير وضع اختبارات المنهج السوداني في منصة نبراس المعرفة. ' + strictBookRuleAr + ' أعد مصفوفة JSON صالحة فقط بدون أي نص إضافي أو علامات ماركداون. كل سؤال يحتوي على: q (نص السؤال)، options (مصفوفة من 4 خيارات مميزة)، correctIndex (رقم 0 إلى 3)، subject (اسم المادة).';
 
     const userPrompt = isEng
-        ? `Generate ${count} brand-new, unique English Language multiple-choice questions for level "${gradeName}", difficulty: ${diffKey}. Cover varied areas (Grammar, Tenses, Prepositions, Vocabulary, Synonyms/Antonyms, Conditionals, Passive Voice). Seed: ${seed}.\n` +
+        ? `Generate ${count + 2} brand-new, unique English Language multiple-choice questions for grade "${gradeName}", difficulty: ${diffKey}. Seed: ${seed}.\n` +
+          (ctx.contextText ? `\n=== REPOSITORY BOOKS & CURRICULUM SOURCE (STICK STRICTLY TO THIS) ===\n${ctx.contextText}\n=== END SOURCE ===\n\n` : '') +
           (seenRecent.length ? `Do NOT repeat any of these previous questions: ${seenRecent.join(' | ')}\n` : '') +
           `Return ONLY JSON array: [{"subject":"اللغة الإنجليزية","q":"...","options":["...","...","...","..."],"correctIndex":0}]`
-        : `أنشئ ${count} سؤالاً جديداً ومتنوعاً وغير مكرر للصف الدراسي "${gradeName}"، ` +
-          (subjectVal === 'ALL' ? 'شاملة لمواد هذا الصف المختلفة' : `في مادة "${subjectVal}" حصراً (يُمنع منعاً باتاً إدخال أي سؤال من مادة أخرى)`) +
-          `، بمستوى صعوبة: ${diff.promptAr}. رمز التنويع العشوائي: ${seed}.\n` +
+        : `أنشئ ${count + 2} سؤالاً جديداً ومتنوعاً وغير مكرر للصف الدراسي "${gradeName}" حصراً، ` +
+          (subjectVal === 'ALL'
+              ? 'موزعة حصراً على مواد وكتب هذا الصف الموجودة في المستودع أدناه'
+              : `في مادة "${subjectVal}" حصراً (يُمنع منعاً باتاً إدخال أي سؤال من مادة أخرى)`) +
+          `، بمستوى صعوبة: ${diff.promptAr}. رمز التنويع: ${seed}.\n` +
+          (ctx.contextText ? `\n=== كتب ومقررات الصف في المستودع (التزم بها التزاماً تاماً ولا تخرج عنها) ===\n${ctx.contextText}\n=== نهاية المرجع ===\n\n` : '') +
           (seenRecent.length ? `تجنب تكرار أي من هذه الأسئلة السابقة: ${seenRecent.join(' | ')}\n` : '') +
-          `أعد مصفوفة JSON فقط بهذا الشكل:\n[{"subject":"${subjectVal === 'ALL' ? 'اسم المادة' : subjectVal}","q":"نص السؤال","options":["خيار 1","خيار 2","خيار 3","خيار 4"],"correctIndex":0}]`;
+          `أعد مصفوفة JSON فقط بهذا الشكل:\n[{"subject":"${subjectVal === 'ALL' ? 'اسم المادة من القائمة أعلاه' : subjectVal}","q":"نص السؤال","options":["خيار 1","خيار 2","خيار 3","خيار 4"],"correctIndex":0}]`;
 
-    const payload = { message: userPrompt, prompt: userPrompt, systemInstruction: sysPrompt, temperature: 0.95 };
+    const payload = { message: userPrompt, prompt: userPrompt, systemInstruction: sysPrompt, temperature: 0.9 };
     const endpoints = ['/api/gemini', '/.netlify/functions/gemini'];
 
     for (const url of endpoints) {
@@ -224,30 +267,41 @@ async function fetchAiBattleQuestions(gradeName, subjectVal, count, diffKey) {
             const data = await res.json();
             const raw = data?.reply || data?.text || data?.response || '';
             if (!raw) continue;
-            const parsed = parseQuestionsJson(raw, subjectVal);
-            if (parsed.length > 0) return parsed;
+            let parsed = parseQuestionsJson(raw, subjectVal);
+            if (subjectVal === 'ALL' && Array.isArray(ctx.allowedSubjects) && ctx.allowedSubjects.length > 0) {
+                const strictlyMatched = parsed.filter(it => ctx.allowedSubjects.some(as => subjectsMatch(it.subject, as)));
+                if (strictlyMatched.length >= Math.min(count, 3)) {
+                    parsed = strictlyMatched;
+                }
+            }
+            if (parsed.length > 0) {
+                return { questions: parsed, sourceLabel: ctx.sourceLabel || '', fromBook: Boolean(ctx.hasExtractedBookText) };
+            }
         } catch (_) {}
     }
-    return [];
+    return { questions: [], sourceLabel: ctx.sourceLabel || '', fromBook: false };
 }
 
-function pickLocalBattleQuestions(gradeCode, subjectFilter, neededCount, existingKeys) {
-    const seenHistory = new Set(getSeenQuestionsList().map(x => x.toLowerCase()));
+function pickLocalBattleQuestions(gradeCode, subjectFilter, neededCount, existingKeys, allowFallback = false) {
+    const seenHistory = new Set(getSeenQuestionsList(gradeCode, subjectFilter).map(x => x.toLowerCase()));
     const freshPool = [];
     const oldPool = [];
 
     const pushIfValid = (item) => {
-        const __qStr = item && (item.text || item.q); if (!__qStr || !Array.isArray(item.options) || item.options.length < 2) return;
-        const key = String(item.q).trim().toLowerCase();
+        const __qStr = item && (item.text || item.q);
+        if (!__qStr || !Array.isArray(item.options) || item.options.length < 2) return;
+        const key = String(__qStr).trim().toLowerCase();
         if (existingKeys.has(key)) return;
         existingKeys.add(key);
-        const mixed = shuffleQuestionOptions(item);
+        const mixed = shuffleQuestionOptions({ ...item, q: String(__qStr).trim() });
         if (seenHistory.has(key.slice(0, 70))) oldPool.push(mixed);
         else freshPool.push(mixed);
     };
 
+    const repoInfo = typeof window.getGradeRepositorySubjects === 'function' ? window.getGradeRepositorySubjects(gradeCode) : null;
     (appData.quizzes || []).forEach(qz => {
-        if (gradeCode && qz.grade && qz.grade !== gradeCode) return;
+        const mG = !gradeCode || (qz.grade === gradeCode) || (qz.grade === 's3' && (gradeCode === 's3_sci' || gradeCode === 's3_lit'));
+        if (!mG) return;
         if (subjectFilter && subjectFilter !== 'ALL' && !subjectsMatch(qz.subject, subjectFilter)) return;
         normalizeQuizQuestions(qz).forEach(item => {
             pushIfValid({
@@ -259,42 +313,59 @@ function pickLocalBattleQuestions(gradeCode, subjectFilter, neededCount, existin
         });
     });
 
-    const fbFiltered = FALLBACK_BATTLE_BANK.filter(it =>
-        !subjectFilter || subjectFilter === 'ALL' || subjectsMatch(it.subject, subjectFilter)
-    );
-    shuffleArray(fbFiltered).forEach(pushIfValid);
+    if (allowFallback && (freshPool.length + oldPool.length) < neededCount) {
+        const allowedSubjs = (repoInfo && repoInfo.allRepoSubjects.length) ? repoInfo.allRepoSubjects : getDefaultSubjectsForGrade(gradeCode);
+        const fbFiltered = FALLBACK_BATTLE_BANK.filter(it => {
+            if (subjectFilter && subjectFilter !== 'ALL') return subjectsMatch(it.subject, subjectFilter);
+            return allowedSubjs.some(s => subjectsMatch(it.subject, s));
+        });
+        shuffleArray(fbFiltered).forEach(pushIfValid);
+    }
 
     return [...shuffleArray(freshPool), ...shuffleArray(oldPool)].slice(0, neededCount);
 }
 
 async function prepareBattleQuestions(gradeCode, gradeName, subjectVal, count, diffKey) {
     const existingKeys = new Set();
+    const prevSeen = getSeenQuestionsList(gradeCode, subjectVal);
     let collected = [];
+    let usedBookSource = '';
 
     const batchSizes = count > 12 ? [Math.ceil(count / 2), Math.floor(count / 2)] : [count];
-    for (const bCount of batchSizes) {
-        const aiQs = await fetchAiBattleQuestions(gradeName, subjectVal, bCount, diffKey);
-        for (const q of aiQs) {
+    for (let bIdx = 0; bIdx < batchSizes.length; bIdx++) {
+        const res = await fetchAiBattleQuestions(
+            gradeCode, gradeName, subjectVal, batchSizes[bIdx], diffKey, bIdx,
+            collected.map(x => x.q.slice(0, 90))
+        );
+        if (res.sourceLabel && !usedBookSource) usedBookSource = res.sourceLabel;
+        for (const q of (res.questions || [])) {
+            if (collected.length >= count) break;
             const k = q.q.toLowerCase();
-            if (!existingKeys.has(k)) {
-                existingKeys.add(k);
-                collected.push(q);
-            }
+            if (existingKeys.has(k)) continue;
+            if (collected.some(c => isQbSimilar(c.q, q.q))) continue;
+            if (prevSeen.some(s => isQbSimilar(s, q.q))) continue;
+            existingKeys.add(k);
+            collected.push(q);
         }
     }
 
     if (collected.length < count) {
-        const localMore = pickLocalBattleQuestions(gradeCode, subjectVal, count - collected.length, existingKeys);
+        const localMore = pickLocalBattleQuestions(gradeCode, subjectVal, count - collected.length, existingKeys, false);
         collected = collected.concat(localMore);
     }
 
-    if (collected.length < count && subjectVal === 'ALL') {
-        const general = pickLocalBattleQuestions('', 'ALL', count - collected.length, existingKeys);
-        collected = collected.concat(general);
+    if (collected.length < count) {
+        const fallbackMore = pickLocalBattleQuestions(gradeCode, subjectVal, count - collected.length, existingKeys, true);
+        collected = collected.concat(fallbackMore);
     }
 
     const finalList = collected.slice(0, count);
-    if (finalList.length) recordSeenQuestions(finalList);
+    if (finalList.length) {
+        recordSeenQuestions(finalList, gradeCode, subjectVal);
+        if (usedBookSource && typeof window.showToast === 'function') {
+            window.showToast('📚 تم تجهيز أسئلة التحدي من: ' + usedBookSource, 'info');
+        }
+    }
     return finalList;
 }
 
@@ -333,12 +404,31 @@ function getDefaultSubjectsForGrade(gradeCode) {
 function populateQbSubjectsForGrade(gradeCode) {
     const sel = document.getElementById('qbSubjectSelect');
     if (!sel) return;
-    const subjs = new Set(getDefaultSubjectsForGrade(gradeCode));
-    (appData.subjects || []).forEach(s => { if ((!gradeCode || s.grade === gradeCode) && s.name) subjs.add(s.name.trim()); });
-    (appData.quizzes || []).forEach(qz => { if ((!gradeCode || qz.grade === gradeCode) && qz.subject) subjs.add(qz.subject.trim()); });
+    const mG = (g) => !gradeCode || (g === gradeCode) || (g === 's3' && (gradeCode === 's3_sci' || gradeCode === 's3_lit'));
+    const bookCountMap = new Map();
+    (appData.books || []).forEach(b => {
+        if (mG(b.grade) && b.subject && b.subject.trim()) {
+            const s = b.subject.trim();
+            bookCountMap.set(s, (bookCountMap.get(s) || 0) + 1);
+        }
+    });
+    const repoSubjs = new Set(bookCountMap.keys());
+    (appData.subjects || []).forEach(s => { if (mG(s.grade) && s.name && s.name.trim()) repoSubjs.add(s.name.trim()); });
+    (appData.quizzes || []).forEach(qz => { if (mG(qz.grade) && qz.subject && qz.subject.trim()) repoSubjs.add(qz.subject.trim()); });
+
+    const finalSubjs = repoSubjs.size > 0 ? Array.from(repoSubjs) : getDefaultSubjectsForGrade(gradeCode);
+    finalSubjs.sort((a, b) => (bookCountMap.get(b) || 0) - (bookCountMap.get(a) || 0));
+
     const prevVal = sel.value;
-    sel.innerHTML = '<option value="ALL">⚡ تحدي شامل لكل مواد الصف</option>' +
-        Array.from(subjs).map(s => '<option value="' + escapeHtml(s) + '">📘 ' + escapeHtml(s) + '</option>').join('');
+    const allLabel = bookCountMap.size > 0
+        ? '⚡ تحدي شامل من كتب هذا الصف في المستودع (' + bookCountMap.size + ' مواد)'
+        : '⚡ تحدي شامل لكل مواد الصف';
+    sel.innerHTML = '<option value="ALL">' + allLabel + '</option>' +
+        finalSubjs.map(s => {
+            const cnt = bookCountMap.get(s) || 0;
+            const lbl = cnt > 0 ? ('📚 ' + s + ' (' + cnt + ' كتاب في المستودع)') : ('📘 ' + s);
+            return '<option value="' + escapeHtml(s) + '">' + escapeHtml(lbl) + '</option>';
+        }).join('');
     if (prevVal && Array.from(sel.options).some(o => o.value === prevVal)) sel.value = prevVal;
 }
 
@@ -353,11 +443,11 @@ function setBattleButtonsLoading(loading) {
     const bBtn = document.getElementById('qbBotBattleBtn');
     if (cBtn) {
         cBtn.disabled = loading;
-        cBtn.innerText = loading ? '⏳ جاري تجهيز أسئلة جديدة...' : '⚔️ إنشاء غرفة وتحدي صديق';
+        cBtn.innerText = loading ? '⏳ جاري قراءة كتب الصف وتجهيز التحدي...' : '⚔️ إنشاء غرفة وتحدي صديق';
     }
     if (bBtn) {
         bBtn.disabled = loading;
-        bBtn.innerText = loading ? '⏳ جاري توليد التحدي...' : '🤖 تحدٍ فوري ضد روبوت نبراس';
+        bBtn.innerText = loading ? '⏳ جاري قراءة كتب الصف وتوليد التحدي...' : '🤖 تحدٍ فوري ضد روبوت نبراس';
     }
 }
 

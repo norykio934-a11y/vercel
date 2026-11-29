@@ -373,6 +373,17 @@ async function extractTextFromArrayBuffer(arrayBuffer, mimeOrName = '') {
     return combined.trim().slice(0, 18000);
 }
 
+function dataUrlToArrayBuffer(dataUrl) {
+    const str = String(dataUrl || '');
+    const commaIdx = str.indexOf(',');
+    const b64 = commaIdx >= 0 ? str.slice(commaIdx + 1) : str;
+    const bin = atob(b64);
+    const len = bin.length;
+    const bytes = new Uint8Array(len);
+    for (let i = 0; i < len; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes.buffer;
+}
+
 async function getBookTextFromCloud(book) {
     if (!book) return '';
     if (book.extractedText && String(book.extractedText).trim().length >= 120) {
@@ -390,8 +401,13 @@ async function getBookTextFromCloud(book) {
         if (!mime.includes('pdf') && !mime.includes('text') && !/\.pdf$|\.txt$/i.test(fname)) {
             return '';
         }
-        const blob = await (await fetch(fullDataUrl)).blob();
-        const buf = await blob.arrayBuffer();
+        let buf;
+        try {
+            buf = dataUrlToArrayBuffer(fullDataUrl);
+        } catch (_) {
+            const blob = await (await fetch(fullDataUrl)).blob();
+            buf = await blob.arrayBuffer();
+        }
         const text = await extractTextFromArrayBuffer(buf, mime || fname);
         if (text && text.length >= 120) {
             book.extractedText = text.slice(0, 15000);
@@ -404,12 +420,36 @@ async function getBookTextFromCloud(book) {
     return '';
 }
 
-function getBooksForGradeAndSubject(gradeCode, subjectName) {
+function getBooksForGrade(gradeCode) {
     return (appData.books || []).filter(b => {
-        const mG = (b.grade === gradeCode) || (b.grade === 's3' && (gradeCode === 's3_sci' || gradeCode === 's3_lit'));
-        return mG && subjectsEqual(b.subject || '', subjectName);
+        if (!gradeCode) return true;
+        return (b.grade === gradeCode) || (b.grade === 's3' && (gradeCode === 's3_sci' || gradeCode === 's3_lit'));
     });
 }
+
+function getBooksForGradeAndSubject(gradeCode, subjectName) {
+    return getBooksForGrade(gradeCode).filter(b => subjectsEqual(b.subject || '', subjectName));
+}
+
+window.getGradeRepositorySubjects = function(gradeCode) {
+    const bookSubjs = new Set();
+    const otherSubjs = new Set();
+    const mG = (g) => !gradeCode || (g === gradeCode) || (g === 's3' && (gradeCode === 's3_sci' || gradeCode === 's3_lit'));
+    (appData.books || []).forEach(b => {
+        if (mG(b.grade) && b.subject && b.subject.trim()) bookSubjs.add(b.subject.trim());
+    });
+    (appData.subjects || []).forEach(s => {
+        if (mG(s.grade) && s.name && s.name.trim() && !bookSubjs.has(s.name.trim())) otherSubjs.add(s.name.trim());
+    });
+    (appData.quizzes || []).forEach(q => {
+        if (mG(q.grade) && q.subject && q.subject.trim() && !bookSubjs.has(q.subject.trim())) otherSubjs.add(q.subject.trim());
+    });
+    return {
+        bookSubjects: Array.from(bookSubjs),
+        otherSubjects: Array.from(otherSubjs),
+        allRepoSubjects: Array.from(new Set([...bookSubjs, ...otherSubjs]))
+    };
+};
 
 // تقطيع النص الطويل إلى شرائح مختلفة تماماً لكل اختبار (الاختبار 1 يقرأ جزءاً، الاختبار 2 يقرأ جزءاً آخر)
 function pickDistinctTextSlice(fullText, sliceIndex, totalSlices = 3) {
@@ -428,6 +468,59 @@ async function buildCurriculumContext(gradeCode, subjectName, options = {}) {
     let sourceLabel = '';
     const sliceIndex = Number(options.sliceIndex) || 0;
     const totalSlices = Number(options.totalSlices) || 3;
+
+    // وضع التحدي/الامتحان الشامل لكل مواد وكتب الصف في المستودع
+    if (!subjectName || subjectName === 'ALL') {
+        const gradeBooks = getBooksForGrade(gradeCode);
+        const repoInfo = window.getGradeRepositorySubjects(gradeCode);
+        const allowedSubjects = repoInfo.allRepoSubjects.length
+            ? repoInfo.allRepoSubjects
+            : window.getStandardSubjectsForGrade(gradeCode);
+
+        const readableBooks = gradeBooks.filter(b => (b.extractedText && b.extractedText.length >= 120) || b.storageType === 'cloud_file');
+        const extractedSources = [];
+        const maxBooksToRead = Math.min(readableBooks.length, 3);
+
+        for (let k = 0; k < maxBooksToRead; k++) {
+            const b = readableBooks[(sliceIndex + k) % readableBooks.length];
+            const txt = await getBookTextFromCloud(b);
+            if (txt && txt.length >= 120) {
+                const seg = pickDistinctTextSlice(txt, sliceIndex + k, totalSlices).slice(0, 2200);
+                parts.push('مقتطف فعلي من كتاب المستودع لمادة "' + (b.subject || 'مقرر') + '" — ("' + (b.title || 'كتاب') + '"):\n' + seg);
+                extractedSources.push(b.title || b.subject);
+            }
+        }
+        if (extractedSources.length) {
+            sourceLabel = extractedSources.slice(0, 2).join(' + ');
+        }
+
+        if (gradeBooks.length > 0) {
+            const grouped = gradeBooks.slice(0, 20).map(b => '[' + (b.subject || 'عام') + ': ' + (b.title || 'مقرر') + ']');
+            parts.push('قائمة كتب ومذكرات هذا الصف المرفوعة فعلياً في مستودع المنصة:\n' + grouped.join(' | '));
+        }
+
+        parts.push('المواد المعتمدة حصراً لهذا الصف (يُمنع طرح أي سؤال من خارجها): ' + allowedSubjects.join('، '));
+
+        const syllabusNotes = [];
+        allowedSubjects.slice(0, 6).forEach(sub => {
+            const tList = getSyllabusTopicsList(sub);
+            if (tList.length) {
+                syllabusNotes.push(sub + ': ' + tList[sliceIndex % tList.length]);
+            }
+        });
+        if (syllabusNotes.length) {
+            parts.push('محاور المنهج السوداني المعتمدة لمواد هذا الصف:\n- ' + syllabusNotes.join('\n- '));
+        }
+
+        return {
+            contextText: parts.join('\n\n'),
+            hasExtractedBookText: extractedSources.length > 0,
+            hasRepoBooks: gradeBooks.length > 0,
+            allowedSubjects: allowedSubjects,
+            sourceLabel: sourceLabel || (gradeBooks.length ? 'كتب الصف في المستودع' : ''),
+            chosenTopic: ''
+        };
+    }
 
     // 1) نص مرفق يدوياً أو من PDF محلي — مقسّم إلى شرائح مختلفة لكل اختبار
     if (options.customText && options.customText.trim().length >= 30) {
@@ -477,10 +570,14 @@ async function buildCurriculumContext(gradeCode, subjectName, options = {}) {
     return {
         contextText: parts.join('\n\n'),
         hasExtractedBookText: Boolean(sourceLabel),
+        hasRepoBooks: matchingBooks.length > 0,
+        allowedSubjects: [subjectName],
         sourceLabel,
         chosenTopic
     };
 }
+
+window.buildNibrasCurriculumContext = buildCurriculumContext;
 
 async function callNibrasAiEndpoint(prompt, systemInstruction, temperature = 0.92) {
     const payload = {

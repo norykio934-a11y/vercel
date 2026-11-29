@@ -131,9 +131,12 @@ exports.handler = async (event) => {
         android: {
           priority: "high",
           notification: {
+            channelId: "nibras_default",
+            color: "#2563eb",
             sound: "default",
             priority: "max",
             defaultVibrateTimings: true,
+            visibility: "public",
           },
         },
         webpush: {

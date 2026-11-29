@@ -182,28 +182,40 @@ function parseAiMockJson(rawText, subjectFilter) {
     return out;
 }
 
-async function generateAiMockBatch(gradeName, subjectVal, batchCount, diffKey, existingSnippets) {
+async function generateAiMockBatch(gradeCode, gradeName, subjectVal, batchCount, diffKey, existingSnippets, batchIdx = 0) {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return [];
     const diffAr = diffKey === 'easy' ? 'سهل ومباشر' : (diffKey === 'hard' ? 'صعب وبمستوى امتحانات الشهادة والتميز' : 'متوسط ومتوازن');
     const wantEnglish = subjectVal !== 'ALL' && isEnglishSubj(subjectVal);
     const seed = Math.random().toString(36).slice(2, 8) + '-' + Date.now();
     const avoid = [...existingSnippets, ...getMeSeenList(subjectVal)].slice(0, 32);
 
+    let ctx = { contextText: '', hasExtractedBookText: false, allowedSubjects: [] };
+    if (typeof window.buildNibrasCurriculumContext === 'function') {
+        try {
+            ctx = await window.buildNibrasCurriculumContext(gradeCode, subjectVal, {
+                sliceIndex: batchIdx + Math.floor(Math.random() * 3),
+                totalSlices: 4
+            });
+        } catch (_) {}
+    }
+
     const sysPrompt = wantEnglish
-        ? 'You are a strict Sudanese English exam generator. Return ONLY a valid JSON array with ZERO markdown or extra text. Every single question and all 4 options MUST be strictly in English Language (Grammar, Tenses, Prepositions, Vocabulary, Reading, Sentence structure). NEVER output Arabic questions or any Physics/Math/Chemistry/Biology/History questions.'
-        : 'أنت مولّد امتحانات أكاديمي للمنهج السوداني. أعد مصفوفة JSON صالحة فقط بدون أي مقدمات أو ماركداون. كل عنصر يجب أن يحتوي على: subject, q, options (4 خيارات), correctIndex (0-3). التزم التزاماً صارماً بالمادة المطلوبة فقط ولا تخلط أي مادة أخرى.';
+        ? 'You are a strict Sudanese English exam generator. Base your questions strictly on the provided repository books/curriculum for this grade. Return ONLY a valid JSON array with ZERO markdown or extra text. Every question and all 4 options MUST be 100% in English Language. NEVER include any other subject.'
+        : 'أنت مولّد امتحانات أكاديمي للمنهج السوداني في منصة نبراس المعرفة. التزم التزاماً صارماً بكتب ومقررات الصف المرفوعة في المستودع المرفقة أدناه، ويُمنع منعاً باتاً وضع أي سؤال من خارج الصف أو المادة المطلوبة. أعد مصفوفة JSON صالحة فقط بدون أي مقدمات أو ماركداون. كل عنصر يحتوي على: subject, q, options (4 خيارات), correctIndex (0-3).';
 
     const userPrompt = wantEnglish
-        ? `Generate ${batchCount} unique English Language exam questions for level "${gradeName}", difficulty: ${diffKey}. Cover varied skills (Grammar, Verb Tenses, Prepositions, Vocabulary, Synonyms/Antonyms, Conditionals, Passive Voice, Reported Speech). Random seed: ${seed}.\n` +
+        ? `Generate ${batchCount} unique English Language exam questions for level "${gradeName}", difficulty: ${diffKey}. Random seed: ${seed}.\n` +
+          (ctx.contextText ? `\n=== REPOSITORY BOOKS & CURRICULUM SOURCE ===\n${ctx.contextText}\n=== END SOURCE ===\n\n` : '') +
           (avoid.length ? `Do NOT repeat: ${avoid.join(' | ')}\n` : '') +
           `Return ONLY JSON array: [{"subject":"اللغة الإنجليزية","q":"...","options":["...","...","...","..."],"correctIndex":0}]`
-        : `أنشئ ${batchCount} سؤال امتحان جديد وغير مكرر للصف "${gradeName}"، ` +
-          (subjectVal === 'ALL' ? 'متنوعة وموزعة على مواد الصف الدراسي' : `في مادة "${subjectVal}" فقط وحصراً (يُمنع إدخال أي سؤال من خارج مادة ${subjectVal})`) +
+        : `أنشئ ${batchCount} سؤال امتحان جديد وغير مكرر للصف "${gradeName}" حصراً، ` +
+          (subjectVal === 'ALL' ? 'موزعة حصراً على مواد وكتب هذا الصف الموجودة في المستودع أدناه' : `في مادة "${subjectVal}" فقط وحصراً (يُمنع إدخال أي سؤال من خارج مادة ${subjectVal})`) +
           `، بدرجة صعوبة: ${diffAr}. رمز التنويع: ${seed}.\n` +
+          (ctx.contextText ? `\n=== كتب ومقررات الصف في المستودع (التزم بها التزاماً تاماً) ===\n${ctx.contextText}\n=== نهاية المرجع ===\n\n` : '') +
           (avoid.length ? `لا تكرر هذه الأسئلة: ${avoid.join(' | ')}\n` : '') +
-          `أعد مصفوفة JSON فقط: [{"subject":"${subjectVal === 'ALL' ? 'اسم المادة' : subjectVal}","q":"...","options":["...","...","...","..."],"correctIndex":0}]`;
+          `أعد مصفوفة JSON فقط: [{"subject":"${subjectVal === 'ALL' ? 'اسم المادة من القائمة أعلاه' : subjectVal}","q":"...","options":["...","...","...","..."],"correctIndex":0}]`;
 
-    const payload = { message: userPrompt, prompt: userPrompt, systemInstruction: sysPrompt, temperature: 0.95 };
+    const payload = { message: userPrompt, prompt: userPrompt, systemInstruction: sysPrompt, temperature: 0.92 };
     for (const url of ['/api/gemini', '/.netlify/functions/gemini']) {
         try {
             const res = await fetch(url, {
@@ -215,7 +227,11 @@ async function generateAiMockBatch(gradeName, subjectVal, batchCount, diffKey, e
             const data = await res.json();
             const raw = data?.reply || data?.text || data?.response || '';
             if (!raw) continue;
-            const parsed = parseAiMockJson(raw, subjectVal);
+            let parsed = parseAiMockJson(raw, subjectVal);
+            if (subjectVal === 'ALL' && Array.isArray(ctx.allowedSubjects) && ctx.allowedSubjects.length > 0) {
+                const matched = parsed.filter(it => ctx.allowedSubjects.some(as => subjMatches(it.subject, as)));
+                if (matched.length >= Math.min(batchCount, 3)) parsed = matched;
+            }
             if (parsed.length > 0) return parsed;
         } catch (_) {}
     }
@@ -380,12 +396,31 @@ function getDefaultMeSubjectsForGrade(gradeCode) {
 function populateMeSubjects(gradeCode) {
     const sel = document.getElementById('meSubjectSelect');
     if (!sel) return;
-    const subjs = new Set(getDefaultMeSubjectsForGrade(gradeCode));
-    (appData.subjects || []).forEach(s => { if ((!gradeCode || s.grade === gradeCode) && s.name) subjs.add(s.name.trim()); });
-    (appData.quizzes || []).forEach(qz => { if ((!gradeCode || qz.grade === gradeCode) && qz.subject) subjs.add(qz.subject.trim()); });
+    const mG = (g) => !gradeCode || (g === gradeCode) || (g === 's3' && (gradeCode === 's3_sci' || gradeCode === 's3_lit'));
+    const bookCountMap = new Map();
+    (appData.books || []).forEach(b => {
+        if (mG(b.grade) && b.subject && b.subject.trim()) {
+            const s = b.subject.trim();
+            bookCountMap.set(s, (bookCountMap.get(s) || 0) + 1);
+        }
+    });
+    const repoSubjs = new Set(bookCountMap.keys());
+    (appData.subjects || []).forEach(s => { if (mG(s.grade) && s.name && s.name.trim()) repoSubjs.add(s.name.trim()); });
+    (appData.quizzes || []).forEach(qz => { if (mG(qz.grade) && qz.subject && qz.subject.trim()) repoSubjs.add(qz.subject.trim()); });
+
+    const finalSubjs = repoSubjs.size > 0 ? Array.from(repoSubjs) : getDefaultMeSubjectsForGrade(gradeCode);
+    finalSubjs.sort((a, b) => (bookCountMap.get(b) || 0) - (bookCountMap.get(a) || 0));
+
     const prev = sel.value;
-    sel.innerHTML = '<option value="ALL">🌐 امتحان شامل لكل مواد الصف</option>' +
-        Array.from(subjs).map(s => '<option value="' + escapeHtml(s) + '">📘 ' + escapeHtml(s) + '</option>').join('');
+    const allLabel = bookCountMap.size > 0
+        ? '🌐 امتحان شامل من كتب هذا الصف في المستودع (' + bookCountMap.size + ' مواد)'
+        : '🌐 امتحان شامل لكل مواد الصف';
+    sel.innerHTML = '<option value="ALL">' + allLabel + '</option>' +
+        finalSubjs.map(s => {
+            const cnt = bookCountMap.get(s) || 0;
+            const lbl = cnt > 0 ? ('📚 ' + s + ' (' + cnt + ' كتاب في المستودع)') : ('📘 ' + s);
+            return '<option value="' + escapeHtml(s) + '">' + escapeHtml(lbl) + '</option>';
+        }).join('');
     if (prev && Array.from(sel.options).some(o => o.value === prev)) sel.value = prev;
 }
 
@@ -483,7 +518,7 @@ window.startOfficialMockExam = async function() {
                 btn.innerText = '⏳ جاري توليد الأسئلة (' + (b + 1) + '/' + batches.length + ')...';
             }
             const prevSeen = getMeSeenList(subj);
-            const aiQs = await generateAiMockBatch(gradeName, subj, batches[b] + 2, diffKey, collected.map(x => x.q.slice(0, 90)));
+            const aiQs = await generateAiMockBatch(gradeCode, gradeName, subj, batches[b] + 2, diffKey, collected.map(x => x.q.slice(0, 90)), b);
             for (const q of aiQs) {
                 if (collected.length >= count) break;
                 const k = q.q.toLowerCase();

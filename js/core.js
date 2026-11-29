@@ -659,10 +659,35 @@
             }
         }
 
+        let __nativePushGranted = false;
+        let __nativePushListenersBound = false;
+        let __nativePushUserDocId = '';
+        let __nativePushLatestToken = '';
+
+        function getNativePushPlugin() {
+            try {
+                const cap = window.Capacitor;
+                if (cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform()) {
+                    const plugin = cap.Plugins && cap.Plugins.PushNotifications;
+                    if (plugin) return plugin;
+                }
+            } catch (_) {}
+            return null;
+        }
+
         function updateAdminNotifButtonUI() {
             const btn = document.getElementById('alcNotifBtn');
             if (!btn) return;
             btn.classList.remove('is-granted', 'is-danger');
+            if (getNativePushPlugin()) {
+                if (__nativePushGranted) {
+                    btn.classList.add('is-granted');
+                    btn.title = 'إشعارات تطبيق الأندرويد مفعّلة على هذا الجهاز';
+                } else {
+                    btn.title = 'اضغط لتفعيل إشعارات تطبيق الأندرويد';
+                }
+                return;
+            }
             if (!('Notification' in window)) {
                 btn.title = 'المتصفح لا يدعم الإشعارات';
                 return;
@@ -683,8 +708,13 @@
             if (!currentLoggedInUser) return;
             const ok = await setupFCMToken(currentLoggedInUser.docId || currentLoggedInUser.id, true);
             updateAdminNotifButtonUI();
-            if (ok) showToast('تم تفعيل إشعارات الخلفية وربط هذا الجهاز بنجاح', 'success');
-            else if (Notification.permission === 'denied') showToast('الإشعارات محظورة من إعدادات المتصفح لهذا الموقع', 'warning');
+            if (ok) {
+                showToast('🔔 تم تفعيل إشعارات الخلفية وربط هذا الجهاز بنجاح!', 'success');
+            } else if (getNativePushPlugin()) {
+                showToast('⚠️ يرجى السماح بالإشعارات لتطبيق نبراس المعرفة من إعدادات الهاتف.', 'warning');
+            } else if (('Notification' in window) && Notification.permission === 'denied') {
+                showToast('الإشعارات محظورة من إعدادات المتصفح لهذا الموقع', 'warning');
+            }
         };
 
         const NC_ICON_EXPAND = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>';
@@ -758,27 +788,13 @@
             }
         });
 
-        async function setupFCMToken(userDocId, askInteractive = false) {
-            if (!messaging || !('Notification' in window) || !('serviceWorker' in navigator)) return false;
+        async function savePushTokenToFirestore(userDocId, token, platform = 'web') {
+            if (!userDocId || !token) return false;
             try {
-                let permission = Notification.permission;
-                if (permission === 'default') {
-                    try { permission = await Notification.requestPermission(); } catch(_) {}
-                }
-                updateAdminNotifButtonUI();
-                if (permission !== 'granted') return false;
-
-                const swReg = await navigator.serviceWorker.register('./firebase-messaging-sw.js');
-                await navigator.serviceWorker.ready;
-                const token = await getToken(messaging, {
-                    vapidKey: FCM_VAPID_KEY,
-                    serviceWorkerRegistration: swReg
-                });
-                if (!token) return false;
-
                 await setDoc(doc(db, "users", userDocId), {
                     fcmToken: token,
                     fcmTokens: arrayUnion(token),
+                    lastPushPlatform: platform,
                     lastTokenUpdatedAt: Date.now()
                 }, { merge: true });
 
@@ -796,6 +812,132 @@
                     }, { merge: true });
                 }
                 return true;
+            } catch (e) {
+                console.log("Save Push Token Error:", e);
+                return false;
+            }
+        }
+
+        async function setupNativeCapacitorPush(userDocId) {
+            const PushNotifications = getNativePushPlugin();
+            if (!PushNotifications) return false;
+            try {
+                __nativePushUserDocId = userDocId;
+
+                // إنشاء قناة إشعارات ذات أولوية قصوى (أندرويد 8+) للظهور الاحترافي المنبثق مع صوت واهتزاز
+                if (typeof PushNotifications.createChannel === 'function') {
+                    try {
+                        await PushNotifications.createChannel({
+                            id: 'nibras_default',
+                            name: 'إشعارات نبراس المعرفة',
+                            description: 'الإعلانات العاجلة، الحصص المباشرة، الواجبات والرسائل',
+                            importance: 5,
+                            visibility: 1,
+                            sound: 'default',
+                            vibration: true,
+                            lights: true
+                        });
+                    } catch (_) {}
+                }
+
+                let perm = await PushNotifications.checkPermissions();
+                if (perm.receive === 'prompt' || perm.receive === 'prompt-with-rationale') {
+                    perm = await PushNotifications.requestPermissions();
+                }
+                if (perm.receive !== 'granted') {
+                    __nativePushGranted = false;
+                    updateAdminNotifButtonUI();
+                    return false;
+                }
+
+                __nativePushGranted = true;
+                updateAdminNotifButtonUI();
+
+                if (!__nativePushListenersBound) {
+                    __nativePushListenersBound = true;
+
+                    PushNotifications.addListener('registration', async (tokenObj) => {
+                        const tok = tokenObj && tokenObj.value ? String(tokenObj.value).trim() : '';
+                        if (!tok) return;
+                        __nativePushLatestToken = tok;
+                        const targetUid = __nativePushUserDocId || (currentLoggedInUser ? (currentLoggedInUser.docId || currentLoggedInUser.id) : '');
+                        if (targetUid) {
+                            await savePushTokenToFirestore(targetUid, tok, 'android_native');
+                        }
+                    });
+
+                    PushNotifications.addListener('registrationError', (err) => {
+                        console.warn('Native Push Registration Error:', err);
+                    });
+
+                    PushNotifications.addListener('pushNotificationReceived', (notification) => {
+                        const data = (notification && notification.data) || {};
+                        const title = (notification && notification.title) || data.title || '🔔 إشعار جديد - نبراس المعرفة';
+                        const body = (notification && notification.body) || data.body || '';
+                        const sid = data.studentId || '';
+                        playLiveChatChime();
+                        showLiveChatToast(title, body, () => {
+                            if (currentLoggedInUser?.role === 'admin' && sid) {
+                                const found = adminChatsData.find(c => c.id === sid);
+                                openAdminStudentChat(sid, found?.studentName || sid, found?.studentGrade || '');
+                            } else if (currentLoggedInUser?.role === 'student') {
+                                if (sid) openInquiryModal();
+                                else openStudentAdsModal();
+                            }
+                        });
+                    });
+
+                    PushNotifications.addListener('pushNotificationActionPerformed', (action) => {
+                        const data = (action && action.notification && action.notification.data) || {};
+                        const sid = data.studentId || '';
+                        if (currentLoggedInUser?.role === 'admin' && sid) {
+                            switchAdminScreen('admin-chat-view');
+                            const found = adminChatsData.find(c => c.id === sid);
+                            openAdminStudentChat(sid, found?.studentName || sid, found?.studentGrade || '');
+                        } else if (currentLoggedInUser?.role === 'student') {
+                            if (sid) openInquiryModal();
+                            else openStudentAdsModal();
+                        }
+                    });
+                }
+
+                // إذا كان لدينا توكن محفوظ مسبقاً في نفس الجلسة نحفظه فوراً للمستخدم الحالي أيضاً
+                if (__nativePushLatestToken) {
+                    await savePushTokenToFirestore(userDocId, __nativePushLatestToken, 'android_native');
+                }
+
+                await PushNotifications.register();
+                return true;
+            } catch (error) {
+                console.log("Native Push Setup Error:", error);
+                return false;
+            }
+        }
+
+        async function setupFCMToken(userDocId, askInteractive = false) {
+            // 1) داخل تطبيق الأندرويد (Capacitor): استخدام إشعارات أندرويد الأصلية
+            if (getNativePushPlugin()) {
+                return await setupNativeCapacitorPush(userDocId);
+            }
+            // 2) داخل المتصفح / PWA: استخدام إشعارات الويب (Service Worker)
+            if (!messaging || !('Notification' in window) || !('serviceWorker' in navigator)) return false;
+            try {
+                let permission = Notification.permission;
+                if (permission === 'default') {
+                    try { permission = await Notification.requestPermission(); } catch(_) {}
+                }
+                updateAdminNotifButtonUI();
+                if (permission !== 'granted') return false;
+
+                const swReg = await navigator.serviceWorker.register('./firebase-messaging-sw.js');
+                await navigator.serviceWorker.ready;
+                const token = await getToken(messaging, {
+                    vapidKey: FCM_VAPID_KEY,
+                    serviceWorkerRegistration: swReg
+                });
+                if (!token) return false;
+
+                return await savePushTokenToFirestore(userDocId, token, 'web');
             } catch (error) {
                 console.log("FCM Setup Error:", error);
                 return false;
@@ -1658,6 +1800,7 @@ ${link}`;
                     if(inquiryBtn) inquiryBtn.style.display = 'none';
                     if(aiBtn) aiBtn.style.display = 'none';
                     if (typeof window.initTeacherDashboard === 'function') window.initTeacherDashboard(foundUser);
+                    setupFCMToken(foundUser.docId || foundUser.id, false);
                 } 
                 else if(role === 'student') {
                     syncStudentProfileVisuals(foundUser);
