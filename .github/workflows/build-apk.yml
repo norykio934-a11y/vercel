@@ -75,39 +75,98 @@ jobs:
             fs.writeFileSync(p, xml, "utf8");
           '
 
-      - name: Generate App Icon & Fix Adaptive Background
-        run: |
-          SRC_ICON=""
-          if [ -f "icon.png" ]; then SRC_ICON="icon.png"; elif [ -f "icon-512.png" ]; then SRC_ICON="icon-512.png"; fi
-          if [ -n "$SRC_ICON" ]; then
-            mkdir -p assets
-            cp "$SRC_ICON" assets/icon-only.png
-            npx -y @capacitor/assets generate --android --iconBackgroundColor '#2563eb' || true
-          fi
-          node -e '
-            const fs = require("fs");
-            const path = require("path");
-            const resDir = "android/app/src/main/res";
-            const bgColorXml = path.join(resDir, "values", "ic_launcher_background.xml");
-            fs.mkdirSync(path.join(resDir, "values"), { recursive: true });
-            if (!fs.existsSync(bgColorXml)) {
-              fs.writeFileSync(bgColorXml, "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<resources>\n    <color name=\"ic_launcher_background\">#2563eb</color>\n</resources>\n");
-            }
-            const hasMipmapBg = fs.existsSync(path.join(resDir, "mipmap-hdpi", "ic_launcher_background.png"))
-              || fs.existsSync(path.join(resDir, "mipmap-hdpi", "ic_launcher_background.webp"));
-            if (!hasMipmapBg) {
-              for (const f of ["ic_launcher.xml", "ic_launcher_round.xml"]) {
-                const fp = path.join(resDir, "mipmap-anydpi-v26", f);
-                if (fs.existsSync(fp)) {
-                  const updated = fs.readFileSync(fp, "utf8").replace(/@mipmap\/ic_launcher_background/g, "@color/ic_launcher_background");
-                  fs.writeFileSync(fp, updated, "utf8");
-                }
-              }
-            }
-          '
-
       - name: Sync Capacitor Android
         run: npx cap sync android
+
+      - name: Generate Android App Icons Directly
+        run: |
+          npm install --no-save sharp --no-audit --no-fund
+          node << 'EOF'
+          const fs = require("fs");
+          const path = require("path");
+          const sharp = require("sharp");
+
+          (async () => {
+            const candidates = ["icon.png", "icon-512.png", "icon-192.png"];
+            const srcIcon = candidates.find((f) => fs.existsSync(f) && fs.statSync(f).size > 500);
+            if (!srcIcon) {
+              console.error("❌ لم يتم العثور على ملف الأيقونة (icon.png أو icon-512.png)!");
+              process.exit(1);
+            }
+            console.log("✅ Using icon source:", srcIcon);
+
+            const resDir = "android/app/src/main/res";
+            const densities = [
+              { name: "mdpi", legacy: 48, adaptive: 108 },
+              { name: "hdpi", legacy: 72, adaptive: 162 },
+              { name: "xhdpi", legacy: 96, adaptive: 216 },
+              { name: "xxhdpi", legacy: 144, adaptive: 324 },
+              { name: "xxxhdpi", legacy: 192, adaptive: 432 },
+            ];
+
+            for (const d of densities) {
+              const dir = path.join(resDir, `mipmap-${d.name}`);
+              fs.mkdirSync(dir, { recursive: true });
+              for (const existing of fs.readdirSync(dir)) {
+                if (existing.startsWith("ic_launcher")) {
+                  fs.unlinkSync(path.join(dir, existing));
+                }
+              }
+
+              await sharp(srcIcon)
+                .resize(d.legacy, d.legacy, { fit: "cover" })
+                .png()
+                .toFile(path.join(dir, "ic_launcher.png"));
+
+              await sharp(srcIcon)
+                .resize(d.legacy, d.legacy, { fit: "cover" })
+                .png()
+                .toFile(path.join(dir, "ic_launcher_round.png"));
+
+              await sharp(srcIcon)
+                .resize(d.adaptive, d.adaptive, { fit: "cover" })
+                .blur(12)
+                .flatten({ background: "#2563eb" })
+                .png()
+                .toFile(path.join(dir, "ic_launcher_background.png"));
+
+              const innerSize = Math.round(d.adaptive * 0.82);
+              const resizedLogo = await sharp(srcIcon)
+                .resize(innerSize, innerSize, { fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 } })
+                .png()
+                .toBuffer();
+
+              await sharp({
+                create: {
+                  width: d.adaptive,
+                  height: d.adaptive,
+                  channels: 4,
+                  background: { r: 0, g: 0, b: 0, alpha: 0 },
+                },
+              })
+                .composite([{ input: resizedLogo, gravity: "center" }])
+                .png()
+                .toFile(path.join(dir, "ic_launcher_foreground.png"));
+            }
+
+            const anydpiDir = path.join(resDir, "mipmap-anydpi-v26");
+            fs.mkdirSync(anydpiDir, { recursive: true });
+            const adaptiveXml = [
+              '<?xml version="1.0" encoding="utf-8"?>',
+              '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">',
+              '    <background android:drawable="@mipmap/ic_launcher_background" />',
+              '    <foreground android:drawable="@mipmap/ic_launcher_foreground" />',
+              '</adaptive-icon>',
+              ''
+            ].join('\n');
+            fs.writeFileSync(path.join(anydpiDir, "ic_launcher.xml"), adaptiveXml);
+            fs.writeFileSync(path.join(anydpiDir, "ic_launcher_round.xml"), adaptiveXml);
+            console.log("✅ All Android launcher icons generated successfully!");
+          })().catch((err) => {
+            console.error(err);
+            process.exit(1);
+          });
+          EOF
 
       - name: Build Debug APK
         working-directory: android
