@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nibras-pwa-v53';
+const CACHE_NAME = 'nibras-pwa-v55';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -24,6 +24,7 @@ const CORE_ASSETS = [
   './js/university-depts.js',
   './js/mock-exam.js',
   './js/analytics.js',
+  './js/ai-auto-expand.js',
   './js/app.js'
 ];
 

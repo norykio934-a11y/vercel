@@ -5,6 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>نبراس المعرفة - المنصة التعليمية الشاملة</title>
     <meta name="theme-color" content="#2563eb">
+    <meta name="description" content="نبراس المعرفة - المنصة التعليمية السودانية الشاملة: المعلم الذكي، السبورة التفاعلية، الامتحانات، بطاقات المراجعة، وتحديات 1 ضد 1.">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="نبراس المعرفة - المنصة التعليمية الشاملة">
+    <meta property="og:description" content="بوابتك الذكية للتفوق الدراسي: مقررات كل الصفوف، المعلم الذكي بالكاميرا والسبورة، محاكي الامتحانات، وتحديات 1 ضد 1.">
+    <meta property="og:image" content="https://nibras-almaarefah.vercel.app/icon-512.png">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -365,6 +370,7 @@
 </div>
 </div>
 <div class="stu-quick-strip delay-1">
+<button type="button" class="stu-quick-pill is-ai-gen" onclick="openAiFactoryModal()">🤖 مصنع المحتوى AI</button>
 <button type="button" class="stu-quick-pill is-cam" onclick="openAdminAddTeacherQuick()">👨‍🏫 تعيين معلم</button>
 <button type="button" class="stu-quick-pill is-board" onclick="openAdminAddUserQuick()">➕ حساب جديد</button>
 <button type="button" class="stu-quick-pill is-planner" onclick="switchAdminScreen('admin-analytics-view')">📈 رادار التحليلات</button>
@@ -420,6 +426,14 @@
 </div>
 <div class="stu-tool-title">المستودع الأكاديمي</div>
 <div class="stu-tool-sub">مراجعة الملفات والكتب المرفوعة</div>
+</div>
+<div class="stu-tool-tile" onclick="openAiFactoryModal()">
+<div class="stu-tool-top">
+<div class="stu-tool-ico" style="background:linear-gradient(135deg, #8b5cf6, #06b6d4);">🤖</div>
+<span class="stu-tool-chip" style="background:var(--purple-light); color:var(--purple);">توسيع آلي ✨</span>
+</div>
+<div class="stu-tool-title">مصنع المحتوى AI</div>
+<div class="stu-tool-sub">توليد امتحانات وبطاقات لكل الصفوف</div>
 </div>
 </div>
 </div>
@@ -810,6 +824,7 @@
 </div>
 </div>
 <div class="stu-quick-strip delay-1">
+<button type="button" class="stu-quick-pill is-ai-gen" onclick="openAiFactoryModal()">🤖 مصنع المحتوى AI</button>
 <button type="button" class="stu-quick-pill is-board" onclick="openAddBookModal()">📄 إدراج ملف</button>
 <button type="button" class="stu-quick-pill" style="border-color:rgba(236,72,153,0.4); color:var(--pink);" onclick="openAddQuizModal()">🧠 تأليف اختبار</button>
 <button type="button" class="stu-quick-pill is-cam" onclick="openAddFlashcardModal()">🗂️ بطاقات مراجعة</button>
@@ -860,6 +875,14 @@
 <div class="stu-tool-title">المواد والمناهج</div>
 <div class="stu-tool-sub">تأسيس وتنظيم الصفوف</div>
 </div>
+<div class="stu-tool-tile" onclick="openAiFactoryModal()">
+<div class="stu-tool-top">
+<div class="stu-tool-ico" style="background:linear-gradient(135deg, #8b5cf6, #06b6d4);">🤖</div>
+<span class="stu-tool-chip" style="background:var(--purple-light); color:var(--purple);">توسيع آلي ✨</span>
+</div>
+<div class="stu-tool-title">مصنع المحتوى AI</div>
+<div class="stu-tool-sub">توليد اختبارات وبطاقات لكل الصفوف</div>
+</div>
 </div>
 </div>
 <div class="container lib-screen" id="lib-books-view">
@@ -880,7 +903,7 @@
 <div class="container lib-screen" id="lib-quizzes-view">
 <div class="stu-screen-bar" style="border-color:rgba(236,72,153,0.35);">
 <h3 class="stu-screen-title" style="color:var(--pink);">🧠 الاختبارات والتحديات التفاعلية</h3>
-<button type="button" class="stu-back-pill" style="background:var(--pink); color:#fff; border-color:var(--pink);" onclick="openAddQuizModal()">➕ اختبار جديد</button>
+<div style="display:flex; gap:6px; flex-wrap:wrap;"><button type="button" class="stu-back-pill" style="background:linear-gradient(135deg,#8b5cf6,#06b6d4); color:#fff; border-color:transparent;" onclick="openAiFactoryModal()">🤖 توليد AI</button><button type="button" class="stu-back-pill" style="background:var(--pink); color:#fff; border-color:var(--pink);" onclick="openAddQuizModal()">➕ اختبار جديد</button></div>
 </div>
 <div class="lib-filter-bar">
 <input type="text" id="libSearchQuizzes" placeholder="🔍 ابحث باسم الاختبار أو المادة..." oninput="renderLibQuizzes()">
@@ -895,7 +918,7 @@
 <div class="container lib-screen" id="lib-flashcards-view">
 <div class="stu-screen-bar" style="border-color:rgba(6,182,212,0.35);">
 <h3 class="stu-screen-title" style="color:#0284c7;">🗂️ حزم بطاقات المراجعة السريعة</h3>
-<button type="button" class="stu-back-pill" style="background:var(--cyan); color:#fff; border-color:var(--cyan);" onclick="openAddFlashcardModal()">➕ حزمة جديدة</button>
+<div style="display:flex; gap:6px; flex-wrap:wrap;"><button type="button" class="stu-back-pill" style="background:linear-gradient(135deg,#8b5cf6,#06b6d4); color:#fff; border-color:transparent;" onclick="openAiFactoryModal()">🤖 توليد AI</button><button type="button" class="stu-back-pill" style="background:var(--cyan); color:#fff; border-color:var(--cyan);" onclick="openAddFlashcardModal()">➕ حزمة جديدة</button></div>
 </div>
 <div class="lib-filter-bar">
 <input type="text" id="libSearchFlashcards" placeholder="🔍 ابحث في حزم البطاقات أو المواد..." oninput="renderLibFlashcards()">
@@ -3601,6 +3624,104 @@
 </form>
 </aside>
 </div>
+</div>
+</div>
+</div>
+</div>
+<div id="aiFactoryModal" class="modal" style="z-index: 10072;">
+<div class="modal-content stu-sheet-modal" style="max-width: 640px !important; border: 2px solid var(--purple);">
+<div class="stu-sheet-head">
+<h3 class="stu-sheet-title" style="color:var(--purple);">🤖 مصنع المحتوى الذكي (توسيع المنصة تلقائياً)</h3>
+<button type="button" class="stu-sheet-close" onclick="closeAiFactoryModal()" title="إغلاق">✕</button>
+</div>
+<div class="stu-sheet-body" style="display:flex; flex-direction:column; gap:12px;">
+<div style="background:linear-gradient(135deg, rgba(139,92,246,0.12), rgba(6,182,212,0.1)); border:1.5px solid rgba(139,92,246,0.35); border-radius:14px; padding:11px 13px; font-size:12.5px; font-weight:700; color:var(--text-dark); line-height:1.65;">
+✨ يقوم المحرك بتوليد <b>اختبارات تفاعلية وبطاقات مراجعة 3D</b> حسب المنهج لكل صف ومادة وحفظها مباشرة في Firestore لتظهر لجميع الطلاب فوراً، مع منع تكرار العناوين تلقائياً.
+</div>
+<div id="afStatsBar" style="display:flex; gap:8px; flex-wrap:wrap;"></div>
+<div class="tch-form-grid" style="margin-bottom:0;">
+<div class="tch-field">
+<label>النطاق (الصف أو المرحلة المستهدفة)</label>
+<select id="afGradeSelect" class="tch-input" onchange="onAfGradeChange()">
+<optgroup label="توسيع شامل للمراحل">
+<option value="ALL_SECONDARY">🎓 كل المرحلة الثانوية (4 صفوف)</option>
+<option value="ALL_MIDDLE">🏫 كل المرحلة المتوسطة (3 صفوف)</option>
+<option value="ALL_PRIMARY">🎒 كل المرحلة الابتدائية (6 صفوف)</option>
+<option value="ALL_GRADES">🌍 جميع صفوف المنصة (14 صفاً)</option>
+</optgroup>
+<optgroup label="صف محدد — الابتدائي"><option value="p1">الأول الابتدائي</option><option value="p2">الثاني الابتدائي</option><option value="p3">الثالث الابتدائي</option><option value="p4">الرابع الابتدائي</option><option value="p5">الخامس الابتدائي</option><option value="p6">السادس الابتدائي</option></optgroup>
+<optgroup label="صف محدد — المتوسط"><option value="m1">الأول المتوسط</option><option value="m2">الثاني المتوسط</option><option value="m3">الثالث المتوسط</option></optgroup>
+<optgroup label="صف محدد — الثانوي"><option value="s1">الأول الثانوي</option><option value="s2">الثاني الثانوي</option><option value="s3_sci" selected>الثالث الثانوي - علمي</option><option value="s3_lit">الثالث الثانوي - أدبي</option></optgroup>
+<optgroup label="صف محدد — الجامعي"><option value="u1">المستوى الجامعي</option></optgroup>
+</select>
+</div>
+<div class="tch-field">
+<label>المادة الدراسية</label>
+<select id="afSubjectSelect" class="tch-input">
+<option value="ALL_SUBJECTS">✨ جميع مواد الصف تلقائياً</option>
+</select>
+</div>
+</div>
+<div class="tch-form-grid" style="margin-bottom:0;">
+<div class="tch-field">
+<label>نوع المحتوى المطلوب توليده</label>
+<select id="afTypeSelect" class="tch-input">
+<option value="both" selected>🧠 اختبارات تفاعلية + 🗂️ بطاقات 3D</option>
+<option value="quiz">🧠 اختبارات تفاعلية فقط</option>
+<option value="flashcard">🗂️ بطاقات مراجعة 3D فقط</option>
+</select>
+</div>
+<div class="tch-field">
+<label>مستوى الصعوبة</label>
+<select id="afDifficultySelect" class="tch-input">
+<option value="easy">🟢 سهل وتأسيسي</option>
+<option value="medium" selected>🟡 متوسط (مدرسي)</option>
+<option value="hard">🔴 صعب (شهادة وتميز)</option>
+</select>
+</div>
+</div>
+<div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px;">
+<div class="tch-field">
+<label>الأسئلة/البطاقات</label>
+<select id="afItemsCount" class="tch-input">
+<option value="5">5 عناصر</option>
+<option value="6" selected>6 عناصر</option>
+<option value="8">8 عناصر</option>
+<option value="10">10 عناصر</option>
+</select>
+</div>
+<div class="tch-field">
+<label>حزم لكل مادة</label>
+<select id="afPacksPerSubj" class="tch-input">
+<option value="1" selected>حزمة واحدة</option>
+<option value="2">حزمتان</option>
+</select>
+</div>
+<div class="tch-field">
+<label>الفاصل الزمني</label>
+<select id="afDelaySelect" class="tch-input">
+<option value="4">4 ثوانٍ (سريع)</option>
+<option value="6" selected>6 ثوانٍ (آمن)</option>
+<option value="10">10 ثوانٍ (هادئ)</option>
+</select>
+</div>
+</div>
+<label style="display:flex; align-items:center; gap:9px; font-size:12.5px; font-weight:800; color:var(--text-dark); background:var(--bg-color); padding:10px 12px; border-radius:12px; border:1px solid var(--border-color); cursor:pointer;">
+<input type="checkbox" id="afSkipCovered" checked style="transform:scale(1.25); accent-color:var(--purple);">
+<span>تخطي المواد التي تحتوي أصلاً على محتوى كافٍ (2 فأكثر) لتوفير الحصة</span>
+</label>
+<div style="display:flex; gap:8px; flex-wrap:wrap;">
+<button id="afStartBtn" type="button" class="btn" style="flex:2; padding:13px; font-size:14.5px; background:linear-gradient(135deg, #8b5cf6, #06b6d4); color:#fff;" onclick="startAiFactoryRun()">🚀 بدء التوسيع التلقائي الآن</button>
+<button id="afStopBtn" type="button" class="btn btn-danger" style="flex:1; padding:13px; display:none;" onclick="stopAiFactoryRun()">⏹️ إيقاف</button>
+</div>
+<div id="afProgressWrap" style="display:none; background:var(--bg-color); border:1px solid var(--border-color); border-radius:14px; padding:10px 12px;">
+<div id="afProgressText" style="font-size:12px; font-weight:900; color:var(--purple); margin-bottom:6px;">جاهز للبدء...</div>
+<div style="height:10px; background:var(--border-color); border-radius:999px; overflow:hidden;">
+<div id="afProgressBar" style="height:100%; width:0%; background:linear-gradient(90deg, #8b5cf6, #06b6d4); transition:width 0.35s;"></div>
+</div>
+</div>
+<div id="afLogBox" style="max-height:190px; overflow-y:auto; background:var(--card-bg); border:1px solid var(--border-color); border-radius:12px; padding:6px;">
+<div style="text-align:center; padding:14px; font-size:12px; font-weight:700; color:var(--text-muted);">سجل عمليات التوليد والحفظ السحابي سيظهر هنا لحظياً...</div>
 </div>
 </div>
 </div>

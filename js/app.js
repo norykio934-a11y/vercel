@@ -20,6 +20,7 @@ import './course-bundles.js';
 import './university-depts.js';
 import './mock-exam.js';
 import './analytics.js';
+import './ai-auto-expand.js';
 
 let __nibrasStarted = false;
         async function bootNibrasApp() {
