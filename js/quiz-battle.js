@@ -193,7 +193,7 @@ async function fetchAiBattleQuestions(gradeName, subjectVal, count, diffKey) {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return [];
     const diff = DIFFICULTY_META[diffKey] || DIFFICULTY_META.medium;
     const isEng = subjectVal !== 'ALL' && isEnglishSubject(subjectVal);
-    const seenRecent = getSeenQuestionsList().slice(0, 18);
+    const seenRecent = getSeenQuestionsList().slice(0, 32);
     const seed = Math.random().toString(36).slice(2, 8) + '-' + Date.now();
 
     const sysPrompt = isEng
@@ -210,7 +210,7 @@ async function fetchAiBattleQuestions(gradeName, subjectVal, count, diffKey) {
           (seenRecent.length ? `تجنب تكرار أي من هذه الأسئلة السابقة: ${seenRecent.join(' | ')}\n` : '') +
           `أعد مصفوفة JSON فقط بهذا الشكل:\n[{"subject":"${subjectVal === 'ALL' ? 'اسم المادة' : subjectVal}","q":"نص السؤال","options":["خيار 1","خيار 2","خيار 3","خيار 4"],"correctIndex":0}]`;
 
-    const payload = { message: userPrompt, prompt: userPrompt, systemInstruction: sysPrompt };
+    const payload = { message: userPrompt, prompt: userPrompt, systemInstruction: sysPrompt, temperature: 0.95 };
     const endpoints = ['/api/gemini', '/.netlify/functions/gemini'];
 
     for (const url of endpoints) {

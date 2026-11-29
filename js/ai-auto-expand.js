@@ -1,4 +1,4 @@
-// Nibras Al-Maarefah — AI Curriculum-Grounded Content Expansion Engine (V2)
+// Nibras Al-Maarefah — AI Curriculum-Grounded Content Expansion Engine (V3 — Zero-Duplicate Guard)
 import {
     db,
     appData,
@@ -34,26 +34,122 @@ export const NIBRAS_CURRICULUM_SUBJECTS = {
     u1: ['اللغة الإنجليزية الأكاديمية', 'علوم الحاسوب والبرمجة', 'الفيزياء الجامعية', 'الكيمياء العامة', 'الرياضيات والتفاضل', 'التشريح والعلوم الطبية']
 };
 
-// موجّهات المنهج السوداني المعتمدة لمنع شطحات الذكاء الاصطناعي خارج المقرر
-const SUDANESE_SYLLABUS_HINTS = {
-    'علوم الحاسوب': 'المنهج السوداني لعلوم الحاسوب: الأنظمة العددية (الثنائي، الثماني، العشري، الست عشري) والتحويل بينها، البوابات المنطقية والجبر البولياني وجداول الصواب، الخوارزميات وخرائط التدفق (Flowcharts)، هياكل البيانات الأساسية، قواعد البيانات العلائقية (SQL والمفاتيح الأساسية والأجنبية)، شبكات الحاسوب وبروتوكولات الإنترنت، ومفاهيم البرمجة المهيكلة العامة (يُمنع طرح أسئلة خاصة بلغات غير مدرجة مثل C#/.NET).',
-    'تكنولوجيا المعلومات': 'المنهج السوداني لتكنولوجيا المعلومات: مكونات الحاسوب المادية والبرمجية، أنظمة التشغيل، معالجة النصوص والجداول الإلكترونية، أساسيات الإنترنت والأمن السيبراني، والخوارزميات المبسطة.',
-    'الفيزياء': 'المنهج السوداني للفيزياء: الحركة الدائرية والتوافقية البسيطة، المجالات (الجاذبية، الكهربائية، المغناطيسية)، التيار الكهربائي وقانون أوم والدوائر، الحث الكهرومغناطيسي، الموجات والضوء، الفيزياء الذرية والنووية والإلكترونيات.',
-    'الكيمياء': 'المنهج السوداني للكيمياء: البنية الذرية والجدول الدوري، الروابط الكيميائية، الحساب الكيميائي والمول، الأحماض والقواعد والرقم الهيدروجيني والمعايرة، الكيمياء العضوية (الهيدروكربونات والمجموعات الوظيفية)، الكيمياء الكهربية وسرعة التفاعل والاتزان.',
-    'الرياضيات': 'المنهج السوداني للرياضيات: الدوال والنهايات، التفاضل وتطبيقاته، التكامل وتطبيقاته، المصفوفات والمحددات، الإحصاء والاحتمالات، الهندسة التحليلية (الدائرة والقطوع)، والأعداد المركبة وحساب المثلثات.',
-    'الرياضيات المتخصصة': 'المنهج السوداني للرياضيات المتخصصة (ثالث ثانوي علمي): مبدأ العد والتباديل والتوافيق، الاحتمالات، الأعداد المركبة، التفاضل والتكامل وتطبيقاتهما، المصفوفات، والدائرة والهندسة التحليلية.',
-    'الأحياء': 'المنهج السوداني للأحياء: الخلية والانقسام الخلوي، التغذية والتنفس الخلوي والنقل في النبات والإنسان، الإخراج والتنظيم العصبي والهرموني، التكاثر، الوراثة المندلية والحمض النووي DNA، والبيئة والأمراض.',
-    'اللغة العربية': 'المنهج السوداني للغة العربية: قواعد النحو (المرفوعات، المنصوبات، المجرورات، التوابع، الأساليب، المشتقات)، البلاغة (البيان، البديع، المعاني)، والأدب والنصوص العربية والسودانية.',
-    'اللغة الإنجليزية': 'Sudanese Secondary/Basic English Curriculum (SPINE / SMILE): Verb tenses, conditionals, passive voice, reported speech, prepositions, relative clauses, vocabulary, synonyms/antonyms, and short reading comprehension.',
-    'التربية الإسلامية': 'المنهج السوداني للتربية الإسلامية: القرآن الكريم وعلومه والتجويد، الحديث الشريف، العقيدة الإسلامية، الفقه والعبادات والمعاملات، والسيرة النبوية والأخلاق.',
-    'التاريخ': 'المنهج السوداني للتاريخ: تاريخ السودان الحديث والمعاصر (الدولة المهدية، الحكم الثنائي، الحركة الوطنية والاستقلال)، وتاريخ أفريقيا والعالم العربي الحديث.',
-    'الجغرافيا': 'المنهج السوداني للجغرافيا: الجغرافيا الطبيعية والمناخ والتضاريس، جغرافية السودان الاقتصادية والزراعة والثروة الحيوانية ونهر النيل، والخرائط والدراسات السكانية.'
+const SUDANESE_SYLLABUS_TOPICS = {
+    'علوم الحاسوب': [
+        'الأنظمة العددية (الثنائي والثماني والعشري والست عشري) والتحويلات والعمليات الثنائية',
+        'البوابات المنطقية الأساسية والمركبة والجبر البولياني وجداول الصواب',
+        'الخوارزميات وخرائط التدفق (Flowcharts) وهياكل التحكم (التتابع والاختيار والتكرار)',
+        'قواعد البيانات العلائقية والجداول والمفاتيح الأساسية والأجنبية ولغة SQL',
+        'شبكات الحاسوب وطوبولوجيا الشبكات وبروتوكولات الإنترنت وأمن المعلومات',
+        'هياكل البيانات (المصفوفات والمكدس والطابور) ومفاهيم البرمجة المهيكلة العامة (يُمنع C#/.NET)'
+    ],
+    'تكنولوجيا المعلومات': [
+        'مكونات الحاسوب المادية والبرمجية ووحدات الإدخال والإخراج والذاكرة',
+        'أنظمة التشغيل وإدارة الملفات والشبكات المحلية',
+        'معالجة النصوص والجداول الإلكترونية وقواعد البيانات المبسطة',
+        'أساسيات الإنترنت والأمن السيبراني والخوارزميات المبسطة'
+    ],
+    'الفيزياء': [
+        'الحركة الدائرية المنتظمة وقوانين الجذب العام والمجال الجاذبي',
+        'الحركة التوافقية البسيطة والبندول والموجات الميكانيكية والصوت',
+        'الضوء والانعكاس والانكسار والعدسات والمرايا والتداخل والحيود',
+        'الكهرباء الساكنة وقانون كولوم والمجال والجهد الكهربائي والمكثفات',
+        'التيار الكهربائي وقانون أوم وتوصيل المقاومات وقوانين كيرشوف والقدرة',
+        'المغناطيسية والحث الكهرومغناطيسي والمحولات والفيزياء الذرية والنووية'
+    ],
+    'الكيمياء': [
+        'البنية الذرية والجدول الدوري والتدرج في خواص العناصر والروابط الكيميائية',
+        'الحساب الكيميائي والمول والصيغ الكيميائية والمحاليل والتركيز',
+        'الأحماض والقواعد والرقم الهيدروجيني pH والمعايرة والأملاح',
+        'الكيمياء العضوية: الألكانات والألكينات والألكاينات والمجموعات الوظيفية',
+        'الكيمياء الكهربية والأكسدة والاختزال والخلايا الجلفانية والتحليل الكهربي',
+        'سرعة التفاعل الكيميائي والاتزان الكيميائي والعوامل المؤثرة عليه'
+    ],
+    'الرياضيات': [
+        'الدوال الحقيقية والنهايات والاتصال',
+        'التفاضل وقواعد الاشتقاق وتطبيقات القيم العظمى والصغرى',
+        'التكامل غير المحدود والمحدود وحساب المساحات',
+        'المصفوفات والمحددات وحل أنظمة المعادلات الخطية',
+        'الإحصاء ومقاييس النزعة المركزية والتشتت والاحتمالات',
+        'الهندسة التحليلية (معادلة الدائرة والخط المستقيم) والأعداد المركبة وحساب المثلثات'
+    ],
+    'الرياضيات المتخصصة': [
+        'مبدأ العد والتباديل والتوافيق ونظرية ذات الحدين',
+        'الاحتمالات الشرطية والأحداث المستقلة والمتنافية',
+        'الأعداد المركبة وصورها الجبرية والقطبية ونظرية ديموافر',
+        'التفاضل وتطبيقاته الهندسية والفيزيائية والنهايات العظمى والصغرى',
+        'التكامل وتطبيقاته في إيجاد المساحات والحجوم الدورانية',
+        'المصفوفات والمحددات ومعادلة الدائرة والقطوع المخروطية'
+    ],
+    'الأحياء': [
+        'الخلية الحية وعضياتها والانقسام الميتوزي والميوزي',
+        'التغذية والبناء الضوئي والتنفس الخلوي والهضم',
+        'النقل في النبات والحيوان والجهاز الدوري والدم',
+        'الإخراج والتنظيم العصبي والهرموني وأعضاء الحس',
+        'التكاثر في النباتات الزهرية والإنسان',
+        'الوراثة المندلية والكروموسومات والحمض النووي DNA والبيئة'
+    ],
+    'اللغة العربية': [
+        'قواعد النحو: المرفوعات (المبتدأ والخبر والفاعل ونائب الفاعل وكان وأخواتها)',
+        'قواعد النحو: المنصوبات (المفاعيل والحال والتمييز وإن وأخواتها والمستثنى)',
+        'قواعد النحو: المجرورات والتوابع (النعت والعطف والتوكيد والبدل) والممنوع من الصرف',
+        'الصرف والمشتقات (اسم الفاعل واسم المفعول وصيغ المبالغة واسم التفضيل والمصادر)',
+        'البلاغة: علم البيان (التشبيه والاستعارة والكناية والمجاز) وعلم البديع والمعاني',
+        'الأدب العربي والسوداني والنصوص والأساليب النحوية (النداء والشرط والمدح والذم)'
+    ],
+    'اللغة الإنجليزية': [
+        'Verb Tenses (Present, Past, Future, Perfect, and Continuous tenses)',
+        'Conditionals (Zero, 1st, 2nd, 3rd), Passive Voice, and Reported Speech',
+        'Prepositions, Phrasal Verbs, Conjunctions, and Relative Clauses',
+        'Vocabulary, Synonyms, Antonyms, Prefixes, Suffixes, and Word Formation',
+        'Comparatives, Superlatives, Modals, Quantifiers, and Subject-Verb Agreement',
+        'Sentence Correction, Idioms, and Short Reading Comprehension'
+    ],
+    'التربية الإسلامية': [
+        'علوم القرآن والتجويد وتفسير السور المقررة',
+        'الحديث الشريف ومصطلح الحديث وشرح الأحاديث المقررة',
+        'العقيدة الإسلامية وأركان الإيمان والتوحيد',
+        'الفقه الإسلامي: العبادات والمعاملات وأحكام الأسرة',
+        'السيرة النبوية والغزوات والأخلاق الإسلامية'
+    ],
+    'التاريخ': [
+        'تاريخ السودان: الدولة المهدية ومقاومة الاستعمار',
+        'الحكم الثنائي والحركة الوطنية السودانية حتى الاستقلال',
+        'تاريخ أفريقيا الحديث وحركات التحرر',
+        'تاريخ العالم العربي والإسلامي الحديث والمعاصر'
+    ],
+    'الجغرافيا': [
+        'الجغرافيا الطبيعية: التضاريس والمناخ والأقاليم المناخية',
+        'جغرافية السودان: حوض النيل والموارد المائية والزراعة',
+        'الثروة الحيوانية والمعادن والصناعة والنقل في السودان',
+        'الجغرافيا البشرية والسكان وقراءة الخرائط والمساحة'
+    ]
 };
+
+const QUIZ_FOCUS_ANGLES = [
+    'ركّز على التعاريف الدقيقة والمفاهيم الأساسية والمصطلحات العلمية للمنهج.',
+    'ركّز على التطبيقات العملية والمسائل الحسابية القصيرة وحل المشكلات والاستنتاج.',
+    'ركّز على المقارنات بين المفاهيم، وأسئلة التعليل ("لماذا؟" / "ماذا يحدث لو؟")، وتصويب الأخطاء الشائعة.',
+    'ركّز على أسئلة الفهم العميق والربط بين الدروس وأسئلة التميز الامتحانية غير المباشرة.'
+];
+
+const QUIZ_FOCUS_ANGLES_EN = [
+    'Focus on grammar structures, verb forms, and sentence accuracy.',
+    'Focus on vocabulary in context, synonyms, antonyms, and word formation.',
+    'Focus on prepositions, phrasal verbs, connectors, and error identification.',
+    'Focus on conditionals, passive voice, reported speech, and tricky exam distinctions.'
+];
 
 const ALL_ORDERED_GRADES = ['p1','p2','p3','p4','p5','p6','m1','m2','m3','s1','s2','s3_sci','s3_lit','u1'];
 
 const activeAutoJobs = new Set();
 const attemptedAutoJobs = new Set();
+
+// ذاكرة فورية لكل ما تم توليده في الجلسة الحالية حتى قبل تحديث onSnapshot
+const sessionGeneratedQuestions = new Map(); // key: grade|normSubj -> Set<rawText>
+const sessionGeneratedCards = new Map();     // key: grade|normSubj -> Set<rawFront>
+const sessionGeneratedTitles = new Map();    // key: grade|normSubj|type -> Set<title>
+const subjectRunCounter = new Map();         // key: grade|normSubj|type -> number
 
 let afRunning = false;
 let afStopRequested = false;
@@ -63,7 +159,42 @@ let pdfJsLoadPromise = null;
 
 function normalizeTxt(s) {
     return String(s || '').trim().toLowerCase()
-        .replace(/[إأآا]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/\s+/g, ' ');
+        .replace(/[\u064B-\u065F\u0670]/g, '')
+        .replace(/[إأآا]/g, 'ا')
+        .replace(/ة/g, 'ه')
+        .replace(/ى/g, 'ي')
+        .replace(/[^\u0600-\u06FFa-z0-9\s]/gi, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+const AR_STOP_WORDS = new Set(['ما', 'هو', 'هي', 'في', 'من', 'الى', 'على', 'عن', 'التي', 'الذي', 'ان', 'او', 'و', 'لا', 'لم', 'لن', 'كل', 'اي', 'التالي', 'الاتي', 'الاتية', 'التالية', 'يعد', 'يعتبر', 'تعتبر', 'تعرف', 'يعرف', 'بين', 'عند', 'هذا', 'هذه', 'the', 'is', 'are', 'of', 'in', 'to', 'a', 'an', 'for', 'which', 'what', 'correct', 'choose', 'following']);
+
+function getSignatureTokens(text) {
+    return new Set(
+        normalizeTxt(text)
+            .split(' ')
+            .filter(w => w.length >= 2 && !AR_STOP_WORDS.has(w))
+    );
+}
+
+function isTooSimilar(textA, textB) {
+    const na = normalizeTxt(textA);
+    const nb = normalizeTxt(textB);
+    if (!na || !nb) return false;
+    if (na === nb) return true;
+    if (na.length >= 18 && nb.length >= 18 && (na.includes(nb) || nb.includes(na))) return true;
+    const tokA = getSignatureTokens(na);
+    const tokB = getSignatureTokens(nb);
+    if (tokA.size === 0 || tokB.size === 0) return false;
+    let inter = 0;
+    for (const w of tokA) {
+        if (tokB.has(w)) inter++;
+    }
+    const union = tokA.size + tokB.size - inter;
+    const jaccard = union > 0 ? (inter / union) : 0;
+    const overlapMin = inter / Math.min(tokA.size, tokB.size);
+    return jaccard >= 0.50 || (inter >= 4 && overlapMin >= 0.72);
 }
 
 function isEnglishSubj(s) {
@@ -79,11 +210,88 @@ function subjectsEqual(a, b) {
     return na === nb || na.includes(nb) || nb.includes(na);
 }
 
-function getSyllabusHint(subjectName) {
-    for (const [k, v] of Object.entries(SUDANESE_SYLLABUS_HINTS)) {
+function getSyllabusTopicsList(subjectName) {
+    for (const [k, v] of Object.entries(SUDANESE_SYLLABUS_TOPICS)) {
         if (subjectsEqual(subjectName, k)) return v;
     }
-    return '';
+    return [];
+}
+
+function getBucketKey(gradeCode, subjectName, suffix = '') {
+    return gradeCode + '|' + normalizeTxt(subjectName) + (suffix ? ('|' + suffix) : '');
+}
+
+function collectAllExistingQuestions(gradeCode, subjectName) {
+    const list = [];
+    const seen = new Set();
+    const push = (txt) => {
+        const clean = String(txt || '').trim();
+        if (!clean) return;
+        const n = normalizeTxt(clean);
+        if (!n || seen.has(n)) return;
+        seen.add(n);
+        list.push(clean);
+    };
+    (appData.quizzes || []).forEach(qz => {
+        const mG = (qz.grade === gradeCode) || (qz.grade === 's3' && (gradeCode === 's3_sci' || gradeCode === 's3_lit'));
+        if (!mG || !subjectsEqual(qz.subject, subjectName)) return;
+        if (Array.isArray(qz.questions)) {
+            qz.questions.forEach(item => push(item && (item.text || item.q || item.question)));
+        }
+        if (qz.q1 && qz.q1.text) push(qz.q1.text);
+        if (qz.q2 && qz.q2.text) push(qz.q2.text);
+    });
+    const sess = sessionGeneratedQuestions.get(getBucketKey(gradeCode, subjectName));
+    if (sess) sess.forEach(push);
+    return list;
+}
+
+function collectAllExistingCardFronts(gradeCode, subjectName) {
+    const list = [];
+    const seen = new Set();
+    const push = (txt) => {
+        const clean = String(txt || '').trim();
+        if (!clean) return;
+        const n = normalizeTxt(clean);
+        if (!n || seen.has(n)) return;
+        seen.add(n);
+        list.push(clean);
+    };
+    (appData.flashcards || []).forEach(fc => {
+        const mG = (fc.grade === gradeCode) || (fc.grade === 's3' && (gradeCode === 's3_sci' || gradeCode === 's3_lit'));
+        if (!mG || !subjectsEqual(fc.subject, subjectName)) return;
+        if (Array.isArray(fc.cards)) {
+            fc.cards.forEach(c => push(c && c.front));
+        }
+    });
+    const sess = sessionGeneratedCards.get(getBucketKey(gradeCode, subjectName));
+    if (sess) sess.forEach(push);
+    return list;
+}
+
+function collectAllExistingTitles(type, gradeCode, subjectName) {
+    const set = new Set();
+    const arr = type === 'quiz' ? (appData.quizzes || []) : (appData.flashcards || []);
+    arr.forEach(item => {
+        if (item.grade === gradeCode && subjectsEqual(item.subject, subjectName) && item.title) {
+            set.add(String(item.title).trim());
+        }
+    });
+    const sess = sessionGeneratedTitles.get(getBucketKey(gradeCode, subjectName, type));
+    if (sess) sess.forEach(t => set.add(t));
+    return Array.from(set);
+}
+
+function rememberSessionItem(type, gradeCode, subjectName, title, texts) {
+    const tKey = getBucketKey(gradeCode, subjectName, type);
+    if (!sessionGeneratedTitles.has(tKey)) sessionGeneratedTitles.set(tKey, new Set());
+    if (title) sessionGeneratedTitles.get(tKey).add(title);
+
+    const bKey = getBucketKey(gradeCode, subjectName);
+    const mapRef = type === 'quiz' ? sessionGeneratedQuestions : sessionGeneratedCards;
+    if (!mapRef.has(bKey)) mapRef.set(bKey, new Set());
+    const setRef = mapRef.get(bKey);
+    (texts || []).forEach(t => { if (t) setRef.add(String(t).trim()); });
 }
 
 function getTodayStamp() {
@@ -117,7 +325,7 @@ function getMergedSubjectsForGrade(gradeCode) {
 }
 
 // =========================================================================
-// On-Demand PDF.js Loader & Book Text Extractor (Cloud Files + Local PDFs)
+// On-Demand PDF.js Loader & Book Text Extractor
 // =========================================================================
 function loadPdfJsLib() {
     if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
@@ -144,13 +352,12 @@ async function extractTextFromArrayBuffer(arrayBuffer, mimeOrName = '') {
     const lower = String(mimeOrName || '').toLowerCase();
     if (lower.includes('text') || lower.endsWith('.txt') || lower.endsWith('.md')) {
         const txt = new TextDecoder('utf-8').decode(arrayBuffer);
-        return txt.replace(/\s+/g, ' ').trim().slice(0, 14000);
+        return txt.replace(/\s+/g, ' ').trim().slice(0, 18000);
     }
     const pdfjs = await loadPdfJsLib();
     const pdf = await pdfjs.getDocument({ data: arrayBuffer }).promise;
     const totalPages = pdf.numPages || 1;
-    // نأخذ عينة ذكية تصل إلى 18 صفحة موزعة على الكتاب إذا كان طويلاً
-    const maxPagesToRead = Math.min(totalPages, 18);
+    const maxPagesToRead = Math.min(totalPages, 24);
     const step = totalPages > maxPagesToRead ? (totalPages / maxPagesToRead) : 1;
     let combined = '';
     for (let i = 0; i < maxPagesToRead; i++) {
@@ -160,10 +367,10 @@ async function extractTextFromArrayBuffer(arrayBuffer, mimeOrName = '') {
             const content = await page.getTextContent();
             const pageStr = content.items.map(it => it.str || '').join(' ').replace(/\s+/g, ' ').trim();
             if (pageStr) combined += '\n[صفحة ' + pageNum + '] ' + pageStr;
-            if (combined.length >= 13500) break;
+            if (combined.length >= 17500) break;
         } catch (_) {}
     }
-    return combined.trim().slice(0, 14000);
+    return combined.trim().slice(0, 18000);
 }
 
 async function getBookTextFromCloud(book) {
@@ -187,8 +394,7 @@ async function getBookTextFromCloud(book) {
         const buf = await blob.arrayBuffer();
         const text = await extractTextFromArrayBuffer(buf, mime || fname);
         if (text && text.length >= 120) {
-            // حفظ النص المستخرج في مستند الكتاب بـ Firestore حتى لا نعيد قراءة الـ PDF في كل مرة
-            book.extractedText = text.slice(0, 12000);
+            book.extractedText = text.slice(0, 15000);
             updateDoc(doc(db, "books", book.docId), { extractedText: book.extractedText }).catch(() => {});
             return book.extractedText;
         }
@@ -205,63 +411,84 @@ function getBooksForGradeAndSubject(gradeCode, subjectName) {
     });
 }
 
+// تقطيع النص الطويل إلى شرائح مختلفة تماماً لكل اختبار (الاختبار 1 يقرأ جزءاً، الاختبار 2 يقرأ جزءاً آخر)
+function pickDistinctTextSlice(fullText, sliceIndex, totalSlices = 3) {
+    const clean = String(fullText || '').trim();
+    if (clean.length <= 2800) return clean;
+    const segments = Math.max(2, Math.min(5, totalSlices || Math.ceil(clean.length / 4500)));
+    const segIdx = sliceIndex % segments;
+    const segLen = Math.ceil(clean.length / segments);
+    const start = Math.max(0, segIdx * segLen);
+    const end = Math.min(clean.length, start + Math.max(4500, segLen));
+    return clean.slice(start, end);
+}
+
 async function buildCurriculumContext(gradeCode, subjectName, options = {}) {
     const parts = [];
     let sourceLabel = '';
+    const sliceIndex = Number(options.sliceIndex) || 0;
+    const totalSlices = Number(options.totalSlices) || 3;
 
-    // 1) نص مقرر مرفق يدوياً أو من ملف PDF محلي اختاره المدير/أمين المكتبة
+    // 1) نص مرفق يدوياً أو من PDF محلي — مقسّم إلى شرائح مختلفة لكل اختبار
     if (options.customText && options.customText.trim().length >= 30) {
-        parts.push('محتوى المقرر المعتمد المرفق من الإدارة:\n' + options.customText.trim().slice(0, 7500));
+        const excerpt = pickDistinctTextSlice(options.customText, sliceIndex, totalSlices);
+        parts.push('الجزء المخصص لهذا الاختبار من المقرر المرفق (النموذج #' + (sliceIndex + 1) + '):\n' + excerpt);
         sourceLabel = options.customSourceName || 'المقرر المرفق';
     }
 
-    // 2) قراءة كتاب محدد أو أول كتاب سحابي مرفوع لنفس الصف والمادة في المنصة
+    // 2) كتاب محدد أو كتاب سحابي مرفوع — مع تبديل الكتاب/الشريحة في كل مرة
     const matchingBooks = getBooksForGradeAndSubject(gradeCode, subjectName);
     let targetBook = null;
     if (options.bookDocId) {
         targetBook = matchingBooks.find(b => b.docId === options.bookDocId) || (appData.books || []).find(b => b.docId === options.bookDocId);
     } else if (!parts.length && matchingBooks.length > 0) {
-        targetBook = matchingBooks.find(b => b.extractedText && b.extractedText.length >= 120)
-            || matchingBooks.find(b => b.storageType === 'cloud_file')
-            || matchingBooks[0];
+        const readableBooks = matchingBooks.filter(b => (b.extractedText && b.extractedText.length >= 120) || b.storageType === 'cloud_file');
+        targetBook = readableBooks.length > 0
+            ? readableBooks[sliceIndex % readableBooks.length]
+            : matchingBooks[sliceIndex % matchingBooks.length];
     }
 
     if (targetBook && !parts.length) {
         const extracted = await getBookTextFromCloud(targetBook);
         if (extracted && extracted.length >= 120) {
-            // نأخذ مقطعاً عشوائياً من النص حتى تتنوع الوحدات في كل توليد جديد
-            const chunkLen = 5500;
-            const maxOffset = Math.max(0, extracted.length - chunkLen);
-            const offset = maxOffset > 0 ? Math.floor(Math.random() * maxOffset) : 0;
-            const excerpt = extracted.slice(offset, offset + chunkLen);
-            parts.push('مقتطف فعلي من المقرر المرفوع في المنصة ("' + (targetBook.title || subjectName) + '"):\n' + excerpt);
+            const excerpt = pickDistinctTextSlice(extracted, sliceIndex, totalSlices);
+            parts.push('مقتطف فعلي (الجزء ' + ((sliceIndex % Math.max(2, totalSlices)) + 1) + ') من المقرر المرفوع في المنصة ("' + (targetBook.title || subjectName) + '"):\n' + excerpt);
             sourceLabel = targetBook.title || 'الكتاب المرفوع';
         }
     }
 
-    // 3) إضافة عناوين كل المقررات والمذكرات المرفوعة في المنصة لهذه المادة
+    // 3) عناوين المقررات المرفوعة لهذه المادة
     if (matchingBooks.length > 0) {
         const titles = matchingBooks.map(b => b.title).filter(Boolean).slice(0, 12);
         if (titles.length) {
-            parts.push('عناوين الكتب والمذكرات المرفوعة حالياً في المنصة لهذه المادة: ' + titles.join(' | '));
+            parts.push('عناوين الكتب والمذكرات المرفوعة في المنصة لهذه المادة: ' + titles.join(' | '));
         }
     }
 
-    // 4) إضافة خريطة المنهج السوداني الرسمي للمادة
-    const syllabusHint = getSyllabusHint(subjectName);
-    if (syllabusHint) {
-        parts.push('موضوعات المنهج السوداني المعتمدة لهذه المادة: ' + syllabusHint);
+    // 4) اختيار وحدة/محور محدد من المنهج السوداني لهذا الاختبار تحديداً حتى لا يتشابه مع غيره
+    const topicsList = getSyllabusTopicsList(subjectName);
+    let chosenTopic = '';
+    if (topicsList.length > 0) {
+        chosenTopic = topicsList[sliceIndex % topicsList.length];
+        parts.push('المحور/الوحدة المستهدفة حصراً في هذا الاختبار من المنهج السوداني: ' + chosenTopic);
+        parts.push('بقية وحدات المنهج السوداني لهذه المادة للمعرفة العامة: ' + topicsList.join(' | '));
     }
 
     return {
         contextText: parts.join('\n\n'),
         hasExtractedBookText: Boolean(sourceLabel),
-        sourceLabel
+        sourceLabel,
+        chosenTopic
     };
 }
 
-async function callNibrasAiEndpoint(prompt, systemInstruction) {
-    const payload = { message: prompt, prompt: prompt, systemInstruction: systemInstruction };
+async function callNibrasAiEndpoint(prompt, systemInstruction, temperature = 0.92) {
+    const payload = {
+        message: prompt,
+        prompt: prompt,
+        systemInstruction: systemInstruction,
+        temperature: temperature
+    };
     let lastErr = 'فشل الاتصال بالذكاء الاصطناعي';
     for (const url of ['/api/gemini', '/.netlify/functions/gemini']) {
         try {
@@ -318,124 +545,181 @@ function shuffleChoices(qItem) {
 }
 
 // =========================================================================
-// Core Generator: Quiz or Flashcard Deck -> Permanent Save in Firestore
+// Core Generator with Anti-Duplicate Filter + Automatic Top-Up Retry
 // =========================================================================
-async function generateAndPublishItem({ type, gradeCode, subjectName, count = 6, difficulty = 'medium', roleTag = 'ai_auto', bookDocId = '', customText = '', customSourceName = '' }) {
+async function generateAndPublishItem({ type, gradeCode, subjectName, count = 6, difficulty = 'medium', roleTag = 'ai_auto', bookDocId = '', customText = '', customSourceName = '', packIndex = -1, totalPacks = 1 }) {
     const gradeName = gradeNames[gradeCode] || gradeCode;
     const isEng = isEnglishSubj(subjectName);
-    const seed = Math.random().toString(36).slice(2, 8) + '-' + Date.now();
     const diffAr = difficulty === 'easy' ? 'سهل وتأسيسي' : (difficulty === 'hard' ? 'صعب وبمستوى الشهادة والتميز' : 'متوسط ومتوازن');
 
-    const ctx = await buildCurriculumContext(gradeCode, subjectName, { bookDocId, customText, customSourceName });
+    const runKey = getBucketKey(gradeCode, subjectName, type);
+    const existingTitles = collectAllExistingTitles(type, gradeCode, subjectName);
+    const prevRunCnt = subjectRunCounter.get(runKey) || existingTitles.length;
+    const effectiveIndex = packIndex >= 0 ? (existingTitles.length + packIndex) : prevRunCnt;
+    subjectRunCounter.set(runKey, effectiveIndex + 1);
+
+    const ctx = await buildCurriculumContext(gradeCode, subjectName, {
+        bookDocId,
+        customText,
+        customSourceName,
+        sliceIndex: effectiveIndex,
+        totalSlices: Math.max(3, totalPacks, existingTitles.length + 2)
+    });
 
     if (type === 'quiz') {
-        const existingTitles = (appData.quizzes || [])
-            .filter(q => q.grade === gradeCode && subjectsEqual(q.subject, subjectName))
-            .map(q => q.title)
-            .filter(Boolean)
-            .slice(0, 15);
+        const bannedQuestions = collectAllExistingQuestions(gradeCode, subjectName);
+        const angle = isEng
+            ? QUIZ_FOCUS_ANGLES_EN[effectiveIndex % QUIZ_FOCUS_ANGLES_EN.length]
+            : QUIZ_FOCUS_ANGLES[effectiveIndex % QUIZ_FOCUS_ANGLES.length];
 
-        const sysPrompt = isEng
-            ? 'You are a strict Sudanese curriculum English exam designer. Return ONLY a valid JSON object with ZERO markdown or extra text. Every question MUST have a clear non-empty "text" field and 4 options, 100% in English Language strictly aligned with the provided curriculum excerpt/syllabus.'
-            : 'أنت خبير مناهج سودانية ومصمم اختبارات تفاعلية لمنصة نبراس المعرفة. أعد كائن JSON صالح ومكتمل فقط بدون أي نص خارجه أو علامات ماركداون. يجب أن يكون كل سؤال مبنياً بدقة على المقرر المرفوع والمنهج السوداني المحدد فقط، وأن يحتوي على حقل "text" غير فارغ وواضح و4 خيارات دقيقة.';
+        const acceptedQs = [];
+        let suggestedTitle = '';
 
-        const userPrompt = isEng
-            ? `Create a brand-new English Language interactive quiz for grade "${gradeName}" (difficulty: ${difficulty}) with ${count} unique multiple-choice questions. Seed: ${seed}.\n` +
-              (ctx.contextText ? `\nCURRICULUM SOURCE (base your questions STRICTLY on this):\n${ctx.contextText}\n\n` : '') +
-              (existingTitles.length ? `Existing quiz titles (pick a DIFFERENT unit/lesson): ${existingTitles.join(' | ')}\n` : '') +
-              `Return ONLY JSON: {"title":"Short descriptive English quiz title","questions":[{"text":"Full clear question sentence in English","options":["Option A","Option B","Option C","Option D"],"correctIndex":0}]}`
-            : `أنشئ اختباراً تفاعلياً جديداً لطلاب "${gradeName}" في مادة "${subjectName}" حصراً (${count} أسئلة اختيار من متعدد)، بمستوى صعوبة: ${diffAr}. رمز التنويع: ${seed}.\n` +
-              (ctx.contextText ? `\n=== المرجع الدراسي المعتمد (التزم به التزاماً تاماً ولا تخرج عنه) ===\n${ctx.contextText}\n=== نهاية المرجع ===\n\n` : '') +
-              (existingTitles.length ? `عناوين الاختبارات الموجودة بالفعل (اختر درساً أو باباً مختلفاً): ${existingTitles.join(' | ')}\n` : '') +
-              `شروط إلزامية:\n1- كل سؤال يجب أن يرتبط ارتباطاً مباشراً بالمقرر المرفوع والمنهج السوداني فقط.\n2- يجب كتابة نص السؤال كاملاً داخل حقل "text" (ممنوع ترك السؤال فارغاً).\n3- أعد كائن JSON فقط بهذا الهيكل الدقيق:\n{"title":"عنوان جذاب يوضح الباب أو الدرس من المقرر","questions":[{"text":"نص السؤال كاملاً وواضحاً","options":["خيار 1","خيار 2","خيار 3","خيار 4"],"correctIndex":0}]}`;
+        // حتى محاولتين: الأولى تولّد count+3، وإن تم استبعاد أسئلة مكررة تكمل المحاولة الثانية النقص فوراً
+        for (let attempt = 0; attempt < 2 && acceptedQs.length < count; attempt++) {
+            const neededNow = attempt === 0 ? Math.min(14, count + 3) : Math.min(12, (count - acceptedQs.length) + 3);
+            const seed = Math.random().toString(36).slice(2, 8) + '-' + Date.now() + '-A' + attempt;
+            const allBanned = [...acceptedQs.map(x => x.text), ...bannedQuestions];
+            const bannedPromptList = allBanned.slice(0, 35).map((q, idx) => (idx + 1) + ') ' + q.slice(0, 110)).join('\n');
 
-        const raw = await callNibrasAiEndpoint(userPrompt, sysPrompt);
-        const parsed = extractJsonObject(raw);
-        const rawQs = Array.isArray(parsed.questions) ? parsed.questions : (Array.isArray(parsed.quiz) ? parsed.quiz : []);
-        const cleanQs = [];
-        const seenQ = new Set();
-        for (const item of rawQs) {
-            const qStr = String((item && (item.text || item.q || item.question)) || '').trim();
-            if (!qStr || !Array.isArray(item.options) || item.options.length < 4) continue;
-            if (isEng && !/[A-Za-z]{3,}/.test(qStr)) continue;
-            const key = qStr.toLowerCase();
-            if (seenQ.has(key)) continue;
-            seenQ.add(key);
-            cleanQs.push(shuffleChoices(item));
+            const sysPrompt = isEng
+                ? 'You are a strict Sudanese curriculum English exam designer. Return ONLY a valid JSON object with ZERO markdown or extra text. Every question MUST be 100% BRAND-NEW, completely different from the banned questions list, with a clear non-empty "text" field and 4 distinct options.'
+                : 'أنت خبير مناهج سودانية ومصمم اختبارات تفاعلية لمنصة نبراس المعرفة. أعد كائن JSON صالح ومكتمل فقط بدون أي نص خارجه أو علامات ماركداون. يُمنع منعاً باتاً تكرار أو إعادة صياغة أي سؤال من قائمة الأسئلة المحظورة. يجب أن يحتوي كل سؤال على حقل "text" غير فارغ و4 خيارات دقيقة ومرتبطة بالمقرر.';
+
+            const userPrompt = isEng
+                ? `Create ${neededNow} 100% BRAND-NEW English Language multiple-choice questions for grade "${gradeName}" (Model #${effectiveIndex + 1}, difficulty: ${difficulty}).\n` +
+                  `MANDATORY FOCUS FOR THIS MODEL: ${angle}\n` +
+                  (ctx.chosenTopic ? `TARGET TOPIC: ${ctx.chosenTopic}\n` : '') +
+                  (ctx.contextText ? `\nCURRICULUM SOURCE:\n${ctx.contextText}\n\n` : '') +
+                  (existingTitles.length ? `Existing quiz titles (use a NEW title): ${existingTitles.slice(0, 12).join(' | ')}\n` : '') +
+                  (bannedPromptList ? `\nSTRICTLY BANNED QUESTIONS (DO NOT repeat or rephrase ANY of these):\n${bannedPromptList}\n` : '') +
+                  `Seed: ${seed}\nReturn ONLY JSON: {"title":"Unique descriptive English quiz title","questions":[{"text":"Full clear new question in English","options":["Option A","Option B","Option C","Option D"],"correctIndex":0}]}`
+                : `أنشئ ${neededNow} سؤال اختيار من متعدد جديداً ومبتكراً 100% لطلاب "${gradeName}" في مادة "${subjectName}" حصراً (النموذج رقم #${effectiveIndex + 1}، مستوى الصعوبة: ${diffAr}).\n` +
+                  `زاوية التركيز الإلزامية لهذا النموذج: ${angle}\n` +
+                  (ctx.contextText ? `\n=== المرجع الدراسي المعتمد (التزم به التزاماً تاماً) ===\n${ctx.contextText}\n=== نهاية المرجع ===\n\n` : '') +
+                  (existingTitles.length ? `عناوين الاختبارات السابقة (اختر عنواناً جديداً ومختلفاً): ${existingTitles.slice(0, 12).join(' | ')}\n` : '') +
+                  (bannedPromptList ? `\n=== قائمة الأسئلة الموجودة سابقاً (ممنوع منعاً باتاً تكرار أي منها أو حتى إعادة صياغته!) ===\n${bannedPromptList}\n=== نهاية القائمة المحظورة ===\n` : '') +
+                  `رمز التنويع: ${seed}\nشروط إلزامية:\n1- كل سؤال يجب أن يكون جديداً تماماً وغير موجود في القائمة المحظورة.\n2- يجب كتابة نص السؤال كاملاً داخل حقل "text".\n3- أعد كائن JSON فقط بهذا الهيكل:\n{"title":"عنوان جديد ومميز يوضح المحور أو الدرس","questions":[{"text":"نص السؤال الجديد كاملاً","options":["خيار 1","خيار 2","خيار 3","خيار 4"],"correctIndex":0}]}`;
+
+            const raw = await callNibrasAiEndpoint(userPrompt, sysPrompt, attempt === 0 ? 0.92 : 1.0);
+            const parsed = extractJsonObject(raw);
+            if (!suggestedTitle && parsed && parsed.title) {
+                suggestedTitle = String(parsed.title).trim();
+            }
+            const rawQs = Array.isArray(parsed.questions) ? parsed.questions : (Array.isArray(parsed.quiz) ? parsed.quiz : []);
+
+            for (const item of rawQs) {
+                if (acceptedQs.length >= count) break;
+                const qStr = String((item && (item.text || item.q || item.question)) || '').trim();
+                if (!qStr || qStr.length < 8 || !Array.isArray(item.options) || item.options.length < 4) continue;
+                if (isEng && !/[A-Za-z]{3,}/.test(qStr)) continue;
+
+                // فحص صارم ضد التكرار أو التشابه مع كل الأسئلة القديمة أو المقبولة
+                const dupAgainstOld = bannedQuestions.some(oldQ => isTooSimilar(qStr, oldQ));
+                if (dupAgainstOld) continue;
+                const dupAgainstNew = acceptedQs.some(acc => isTooSimilar(qStr, acc.text));
+                if (dupAgainstNew) continue;
+
+                acceptedQs.push(shuffleChoices(item));
+            }
         }
-        if (cleanQs.length < 3) {
-            throw new Error('لم يولّد الذكاء الاصطناعي أسئلة كافية وصالحة لهذه المادة.');
+
+        if (acceptedQs.length < 3) {
+            throw new Error('لم تتوفر أسئلة جديدة غير مكررة كافية (الأسئلة المولّدة تشابهت مع الموجودة). أضف نص درس أو باب جديد وحاول مرة أخرى.');
         }
 
-        const finalTitle = String(parsed.title || ('تحدي ' + subjectName + ' — ' + (ctx.sourceLabel || 'المنهج السوداني'))).trim();
+        // ضمان عنوان مختلف عن العناوين الموجودة
+        let finalTitle = suggestedTitle || ('تحدي ' + subjectName + ' — نموذج ' + (effectiveIndex + 1));
+        if (existingTitles.some(t => normalizeTxt(t) === normalizeTxt(finalTitle))) {
+            finalTitle = finalTitle + ' (نموذج ' + (effectiveIndex + 1) + ')';
+        }
+
+        // تسجيل الأسئلة فوراً في الذاكرة المحلية قبل الحفظ لمنع أي تكرار في الحزمة التالية مباشرة
+        rememberSessionItem('quiz', gradeCode, subjectName, finalTitle, acceptedQs.map(x => x.text));
+
         const docPayload = {
             title: finalTitle,
             grade: gradeCode,
             subject: subjectName,
-            timeLimit: Math.max(5, Math.ceil(cleanQs.length * 1.2)),
+            timeLimit: Math.max(5, Math.ceil(acceptedQs.length * 1.2)),
             pointsPerQuestion: 10,
-            questions: cleanQs,
+            questions: acceptedQs,
             autoGenerated: true,
-            curriculumSource: ctx.sourceLabel || 'المنهج السوداني',
+            curriculumSource: ctx.sourceLabel || ctx.chosenTopic || 'المنهج السوداني',
             generatedBy: roleTag,
             difficulty: difficulty,
             date: new Date().toLocaleDateString('ar-EG'),
             createdAt: Date.now()
         };
         const ref = await addDoc(collection(db, "quizzes"), docPayload);
-        return { id: ref.id, title: finalTitle, count: cleanQs.length, type: 'quiz', fromBook: ctx.hasExtractedBookText, sourceLabel: ctx.sourceLabel };
+        return { id: ref.id, title: finalTitle, count: acceptedQs.length, type: 'quiz', fromBook: ctx.hasExtractedBookText, sourceLabel: ctx.sourceLabel };
     } else {
-        const existingTitles = (appData.flashcards || [])
-            .filter(f => f.grade === gradeCode && subjectsEqual(f.subject, subjectName))
-            .map(f => f.title)
-            .filter(Boolean)
-            .slice(0, 15);
+        const bannedFronts = collectAllExistingCardFronts(gradeCode, subjectName);
+        const acceptedCards = [];
+        let suggestedTitle = '';
 
-        const sysPrompt = isEng
-            ? 'You are a Sudanese curriculum English study-card designer. Return ONLY a valid JSON object with ZERO markdown or extra text. Base every flashcard strictly on the provided curriculum.'
-            : 'أنت خبير مناهج سودانية ومصمم بطاقات مراجعة سريعة (Flashcards) لمنصة نبراس المعرفة. أعد كائن JSON صالح ومكتمل فقط بدون أي نص خارجه أو علامات ماركداون، مع الالتزام الصارم بالمقرر المرفوع والمنهج السوداني فقط.';
+        for (let attempt = 0; attempt < 2 && acceptedCards.length < count; attempt++) {
+            const neededNow = attempt === 0 ? Math.min(14, count + 3) : Math.min(12, (count - acceptedCards.length) + 3);
+            const seed = Math.random().toString(36).slice(2, 8) + '-' + Date.now() + '-C' + attempt;
+            const allBanned = [...acceptedCards.map(c => c.front), ...bannedFronts];
+            const bannedListStr = allBanned.slice(0, 35).map((f, idx) => (idx + 1) + ') ' + f.slice(0, 90)).join('\n');
 
-        const userPrompt = isEng
-            ? `Create a brand-new English Language flashcard study deck for grade "${gradeName}" with ${count} concise flashcards. Seed: ${seed}.\n` +
-              (ctx.contextText ? `\nCURRICULUM SOURCE:\n${ctx.contextText}\n\n` : '') +
-              (existingTitles.length ? `Existing deck titles (choose a DIFFERENT unit): ${existingTitles.join(' | ')}\n` : '') +
-              `Return ONLY JSON: {"title":"Short deck title","cards":[{"front":"Term or question","back":"Concise answer + short example"}]}`
-            : `أنشئ حزمة بطاقات مراجعة سريعة (Flashcards) جديدة لطلاب "${gradeName}" في مادة "${subjectName}" حصراً تحتوي على ${count} بطاقات مركزة مبنية مباشرة على المقرر المعتمد. رمز التنويع: ${seed}.\n` +
-              (ctx.contextText ? `\n=== المرجع الدراسي المعتمد ===\n${ctx.contextText}\n=== نهاية المرجع ===\n\n` : '') +
-              (existingTitles.length ? `عناوين الحزم الموجودة بالفعل (اختر موضوعاً مختلفاً): ${existingTitles.join(' | ')}\n` : '') +
-              `أعد كائن JSON فقط بهذا الهيكل الدقيق:\n{"title":"عنوان جذاب لحزمة المراجعة","cards":[{"front":"السؤال أو المصطلح أو القانون","back":"الإجابة المختصرة الدقيقة"}]}`;
+            const sysPrompt = isEng
+                ? 'You are a Sudanese curriculum English study-card designer. Return ONLY a valid JSON object with ZERO markdown or extra text. Every flashcard MUST be 100% BRAND-NEW and NOT in the banned list.'
+                : 'أنت خبير مناهج سودانية ومصمم بطاقات مراجعة سريعة (Flashcards) لمنصة نبراس المعرفة. أعد كائن JSON صالح ومكتمل فقط بدون أي نص خارجه أو علامات ماركداون. يُمنع تكرار أي بطاقة من القائمة المحظورة.';
 
-        const raw = await callNibrasAiEndpoint(userPrompt, sysPrompt);
-        const parsed = extractJsonObject(raw);
-        const rawCards = Array.isArray(parsed.cards) ? parsed.cards : (Array.isArray(parsed.flashcards) ? parsed.flashcards : []);
-        const cleanCards = [];
-        const seenFront = new Set();
-        for (const c of rawCards) {
-            if (!c || !c.front || !c.back) continue;
-            const fr = String(c.front).trim();
-            const bk = String(c.back).trim();
-            if (!fr || !bk || seenFront.has(fr.toLowerCase())) continue;
-            seenFront.add(fr.toLowerCase());
-            cleanCards.push({ front: fr, back: bk });
+            const userPrompt = isEng
+                ? `Create ${neededNow} 100% BRAND-NEW English Language flashcards for grade "${gradeName}" (Deck #${effectiveIndex + 1}).\n` +
+                  (ctx.contextText ? `\nCURRICULUM SOURCE:\n${ctx.contextText}\n\n` : '') +
+                  (bannedListStr ? `\nSTRICTLY BANNED FRONTS (DO NOT repeat):\n${bannedListStr}\n` : '') +
+                  `Seed: ${seed}\nReturn ONLY JSON: {"title":"Unique deck title","cards":[{"front":"New term or question","back":"Concise answer + short example"}]}`
+                : `أنشئ ${neededNow} بطاقة مراجعة سريعة (Flashcards) جديدة تماماً وغير مكررة لطلاب "${gradeName}" في مادة "${subjectName}" حصراً (الحزمة #${effectiveIndex + 1}).\n` +
+                  (ctx.contextText ? `\n=== المرجع الدراسي المعتمد ===\n${ctx.contextText}\n=== نهاية المرجع ===\n\n` : '') +
+                  (bannedListStr ? `\n=== بطاقات موجودة مسبقاً (ممنوع تكرار أي منها) ===\n${bannedListStr}\n` : '') +
+                  `رمز التنويع: ${seed}\nأعد كائن JSON فقط بهذا الهيكل:\n{"title":"عنوان جديد ومميز لحزمة المراجعة","cards":[{"front":"السؤال أو المصطلح الجديد","back":"الإجابة المختصرة الدقيقة"}]}`;
+
+            const raw = await callNibrasAiEndpoint(userPrompt, sysPrompt, attempt === 0 ? 0.92 : 1.0);
+            const parsed = extractJsonObject(raw);
+            if (!suggestedTitle && parsed && parsed.title) {
+                suggestedTitle = String(parsed.title).trim();
+            }
+            const rawCards = Array.isArray(parsed.cards) ? parsed.cards : (Array.isArray(parsed.flashcards) ? parsed.flashcards : []);
+            for (const c of rawCards) {
+                if (acceptedCards.length >= count) break;
+                if (!c || !c.front || !c.back) continue;
+                const fr = String(c.front).trim();
+                const bk = String(c.back).trim();
+                if (!fr || !bk) continue;
+                if (bannedFronts.some(oldF => isTooSimilar(fr, oldF))) continue;
+                if (acceptedCards.some(acc => isTooSimilar(fr, acc.front))) continue;
+                acceptedCards.push({ front: fr, back: bk });
+            }
         }
-        if (cleanCards.length < 3) {
-            throw new Error('لم يولّد الذكاء الاصطناعي بطاقات كافية وصالحة لهذه المادة.');
+
+        if (acceptedCards.length < 3) {
+            throw new Error('لم تتوفر بطاقات جديدة غير مكررة كافية لهذه المادة حالياً.');
         }
 
-        const finalTitle = String(parsed.title || ('بطاقات مراجعة ' + subjectName)).trim();
+        let finalTitle = suggestedTitle || ('بطاقات مراجعة ' + subjectName + ' — حزمة ' + (effectiveIndex + 1));
+        if (existingTitles.some(t => normalizeTxt(t) === normalizeTxt(finalTitle))) {
+            finalTitle = finalTitle + ' (حزمة ' + (effectiveIndex + 1) + ')';
+        }
+
+        rememberSessionItem('flashcard', gradeCode, subjectName, finalTitle, acceptedCards.map(c => c.front));
+
         const docPayload = {
             title: finalTitle,
             grade: gradeCode,
             subject: subjectName,
-            cards: cleanCards,
+            cards: acceptedCards,
             autoGenerated: true,
-            curriculumSource: ctx.sourceLabel || 'المنهج السوداني',
+            curriculumSource: ctx.sourceLabel || ctx.chosenTopic || 'المنهج السوداني',
             generatedBy: roleTag,
             date: new Date().toLocaleDateString('ar-EG'),
             createdAt: Date.now()
         };
         const ref = await addDoc(collection(db, "flashcards"), docPayload);
-        return { id: ref.id, title: finalTitle, count: cleanCards.length, type: 'flashcard', fromBook: ctx.hasExtractedBookText, sourceLabel: ctx.sourceLabel };
+        return { id: ref.id, title: finalTitle, count: acceptedCards.length, type: 'flashcard', fromBook: ctx.hasExtractedBookText, sourceLabel: ctx.sourceLabel };
     }
 }
 
@@ -481,12 +765,12 @@ window.maybeAutoExpandSubject = async function(type, gradeCode, subjectName, isM
     activeAutoJobs.add(jobKey);
     attemptedAutoJobs.add(jobKey);
 
-    const label = type === 'quiz' ? 'اختبار تفاعلي جديد' : 'حزمة بطاقات مراجعة 3D جديدة';
+    const label = type === 'quiz' ? 'اختبار تفاعلي جديد بأسئلة غير مكررة' : 'حزمة بطاقات مراجعة 3D جديدة';
     setAutoSlotHtml(type,
         '<div style="text-align:center; padding:26px 18px; background:linear-gradient(135deg, rgba(139,92,246,0.12), rgba(6,182,212,0.1)); border:1.5px dashed var(--purple); border-radius:20px;">' +
             '<div style="font-size:36px; margin-bottom:8px;">🤖📚</div>' +
             '<div style="font-size:16px; font-weight:900; color:var(--purple); margin-bottom:6px;">المعلم الذكي يقرأ المقرر ويجهّز ' + label + ' لمادة (' + escapeHtml(subjectName) + ')...</div>' +
-            '<div style="font-size:12.5px; font-weight:700; color:var(--text-muted);">سيُحفظ تلقائياً في سحابة المنصة ليظهر لك ولجميع زملاء صفك فوراً ☁️</div>' +
+            '<div style="font-size:12.5px; font-weight:700; color:var(--text-muted);">مع فحص تلقائي لمنع تكرار أي سؤال سابق ☁️</div>' +
         '</div>'
     );
 
@@ -501,7 +785,7 @@ window.maybeAutoExpandSubject = async function(type, gradeCode, subjectName, isM
         });
         if (!isStaff) bumpStudentDailyCount();
         if (typeof window.showToast === 'function') {
-            window.showToast('✨ تم توليد وحفظ "' + res.title + '" (' + res.count + (type === 'quiz' ? ' أسئلة' : ' بطاقات') + ') في المنصة!', 'success');
+            window.showToast('✨ تم توليد وحفظ "' + res.title + '" (' + res.count + (type === 'quiz' ? ' أسئلة جديدة' : ' بطاقات جديدة') + ') في المنصة!', 'success');
         }
     } catch (err) {
         console.warn('Auto-expand error:', err);
@@ -545,7 +829,7 @@ window.reportAutoContent = async function(type, docId) {
 };
 
 // =========================================================================
-// Method 2: Admin & Librarian AI Content Factory (Curriculum-Grounded)
+// Method 2: Admin & Librarian AI Content Factory
 // =========================================================================
 function updateFactorySummaryStats() {
     const qAll = appData.quizzes || [];
@@ -624,15 +908,14 @@ window.handleAfLocalFilePicked = async function(inputEl) {
         afLocalFileName = file.name;
         if (infoEl) {
             infoEl.style.color = 'var(--success)';
-            infoEl.innerText = '✅ تم استخراج ' + text.length + ' حرفاً من "' + file.name + '"! سيتم التوليد 100% من هذا المقرر.';
+            infoEl.innerText = '✅ تم استخراج ' + text.length + ' حرفاً من "' + file.name + '"! سيتم التوليد 100% من هذا المقرر مع توزيع الأجزاء بين الاختبارات.';
         }
 
-        // إذا كان المدير قد اختار كتاباً (حتى لو كان رابط Drive)، نحفظ النص المستخرج فيه سحابياً ليستفيد منه الطلاب أيضاً!
         const selectedBookId = document.getElementById('afBookSelect')?.value || '';
         if (selectedBookId) {
-            updateDoc(doc(db, "books", selectedBookId), { extractedText: text.slice(0, 12000) }).catch(() => {});
+            updateDoc(doc(db, "books", selectedBookId), { extractedText: text.slice(0, 15000) }).catch(() => {});
             const bObj = (appData.books || []).find(b => b.docId === selectedBookId);
-            if (bObj) bObj.extractedText = text.slice(0, 12000);
+            if (bObj) bObj.extractedText = text.slice(0, 15000);
             window.onAfSubjectChange();
         }
     } catch (e) {
@@ -716,7 +999,21 @@ window.cleanupAiGeneratedForSelection = async function() {
     for (const f of targetCards) {
         try { await deleteDoc(doc(db, "flashcards", f.docId)); deleted++; } catch (_) {}
     }
-    appendFactoryLog('🗑️ تم حذف ' + deleted + ' عنصر مولّد آلياً بنجاح (يمكنك الآن إعادة التوليد من المقرر).', 'warn');
+
+    // تصفير الذاكرة المحلية للمواد المحذوفة حتى يبدأ التوليد من جديد
+    for (const gCode of grades) {
+        const subjs = subjVal === 'ALL_SUBJECTS' ? getMergedSubjectsForGrade(gCode) : [subjVal];
+        for (const sName of subjs) {
+            sessionGeneratedQuestions.delete(getBucketKey(gCode, sName));
+            sessionGeneratedCards.delete(getBucketKey(gCode, sName));
+            sessionGeneratedTitles.delete(getBucketKey(gCode, sName, 'quiz'));
+            sessionGeneratedTitles.delete(getBucketKey(gCode, sName, 'flashcard'));
+            subjectRunCounter.delete(getBucketKey(gCode, sName, 'quiz'));
+            subjectRunCounter.delete(getBucketKey(gCode, sName, 'flashcard'));
+        }
+    }
+
+    appendFactoryLog('🗑️ تم حذف ' + deleted + ' عنصر مولّد آلياً بنجاح (يمكنك الآن إعادة التوليد بأسئلة مختلفة 100%).', 'warn');
     if (typeof window.showToast === 'function') window.showToast('🗑️ تم تنظيف ' + deleted + ' عنصر AI بنجاح!', 'success');
     updateFactorySummaryStats();
 };
@@ -755,7 +1052,7 @@ window.startAiFactoryRun = async function() {
                     .filter(x => x.grade === gCode && subjectsEqual(x.subject, sName)).length;
                 if (skipCovered && existingCnt >= 2 && !combinedCustomText && !selectedBookId) continue;
                 for (let p = 0; p < packsPerSubj; p++) {
-                    queue.push({ gradeCode: gCode, subjectName: sName, type: t });
+                    queue.push({ gradeCode: gCode, subjectName: sName, type: t, packIndex: p, totalPacks: packsPerSubj });
                 }
             }
         }
@@ -778,7 +1075,7 @@ window.startAiFactoryRun = async function() {
     const progTxt = document.getElementById('afProgressText');
     const logBox = document.getElementById('afLogBox');
 
-    if (startBtn) { startBtn.disabled = true; startBtn.innerText = '⏳ جاري التوليد من المقرر...'; }
+    if (startBtn) { startBtn.disabled = true; startBtn.innerText = '⏳ جاري التوليد المنهجي بدون تكرار...'; }
     if (stopBtn) stopBtn.style.display = 'inline-flex';
     if (progWrap) progWrap.style.display = 'block';
     if (logBox) logBox.innerHTML = '';
@@ -787,7 +1084,7 @@ window.startAiFactoryRun = async function() {
     let succeeded = 0;
     let failed = 0;
 
-    appendFactoryLog('🚀 بدء التوليد المنهجي: ' + queue.length + ' حزمة مستهدفة بفاصل ' + delaySec + ' ثوانٍ...', 'info');
+    appendFactoryLog('🚀 بدء التوليد المنهجي المضاد للتكرار: ' + queue.length + ' حزمة مستهدفة بفاصل ' + delaySec + ' ثوانٍ...', 'info');
 
     try {
         for (let i = 0; i < queue.length; i++) {
@@ -798,7 +1095,7 @@ window.startAiFactoryRun = async function() {
             const task = queue[i];
             const gLabel = gradeNames[task.gradeCode] || task.gradeCode;
             const tLabel = task.type === 'quiz' ? 'اختبار' : 'بطاقات 3D';
-            if (progTxt) progTxt.innerText = 'جاري توليد ' + tLabel + ': ' + gLabel + ' • ' + task.subjectName + ' (' + (i + 1) + '/' + queue.length + ')';
+            if (progTxt) progTxt.innerText = 'جاري توليد ' + tLabel + ' (نموذج #' + (task.packIndex + 1) + '): ' + gLabel + ' • ' + task.subjectName + ' (' + (i + 1) + '/' + queue.length + ')';
 
             try {
                 const res = await generateAndPublishItem({
@@ -810,11 +1107,13 @@ window.startAiFactoryRun = async function() {
                     roleTag: (currentLoggedInUser?.role || 'admin') + '_factory',
                     bookDocId: (subjVal !== 'ALL_SUBJECTS') ? selectedBookId : '',
                     customText: (subjVal !== 'ALL_SUBJECTS') ? combinedCustomText : '',
-                    customSourceName: customSourceName
+                    customSourceName: customSourceName,
+                    packIndex: task.packIndex,
+                    totalPacks: task.totalPacks
                 });
                 succeeded++;
                 const srcTag = res.fromBook ? (' [📖 من: ' + res.sourceLabel + ']') : ' [🇸🇩 المنهج السوداني]';
-                appendFactoryLog('✅ [' + gLabel + ' • ' + task.subjectName + '] ' + tLabel + ': "' + res.title + '" (' + res.count + ')' + srcTag, 'ok');
+                appendFactoryLog('✅ [' + gLabel + ' • ' + task.subjectName + '] ' + tLabel + ': "' + res.title + '" (' + res.count + ' فريدة)' + srcTag, 'ok');
             } catch (err) {
                 failed++;
                 appendFactoryLog('❌ [' + gLabel + ' • ' + task.subjectName + '] تعذر توليد ' + tLabel + ': ' + (err.message || 'خطأ'), 'err');
@@ -831,7 +1130,7 @@ window.startAiFactoryRun = async function() {
         }
         if (progTxt) progTxt.innerText = 'اكتمل التشغيل: نجح ' + succeeded + ' • تعذر ' + failed + ' من إجمالي ' + queue.length;
         if (typeof window.showToast === 'function' && succeeded > 0) {
-            window.showToast('🎉 تم توسيع المنصة بـ ' + succeeded + ' حزمة تعليمية مرتبطة بالمقرر بنجاح!', 'success');
+            window.showToast('🎉 تم توسيع المنصة بـ ' + succeeded + ' حزمة تعليمية فريدة بدون تكرار!', 'success');
         }
     } finally {
         afRunning = false;

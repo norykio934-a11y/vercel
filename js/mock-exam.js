@@ -116,25 +116,39 @@ function shuffleQOptions(item) {
     };
 }
 
-function getMeSeenKey() {
+function getMeSeenKey(subj = 'ALL') {
     const uid = currentLoggedInUser ? String(currentLoggedInUser.id || 'guest') : 'guest';
-    return 'nibras_me_seen_v2_' + uid;
+    const sKey = normalizeSubj(subj || 'ALL').replace(/[^a-z0-9؀-ۿ]/gi, '_') || 'all';
+    return 'nibras_me_seen_v3_' + uid + '_' + sKey;
 }
 
-function getMeSeenList() {
+function getMeSeenList(subj = 'ALL') {
     try {
-        const raw = localStorage.getItem(getMeSeenKey());
+        const raw = localStorage.getItem(getMeSeenKey(subj));
         const arr = raw ? JSON.parse(raw) : [];
         return Array.isArray(arr) ? arr : [];
     } catch (_) { return []; }
 }
 
-function recordMeSeen(questions) {
+function recordMeSeen(questions, subj = 'ALL') {
     try {
-        const prev = getMeSeenList();
-        const added = (questions || []).map(x => String(x.q || '').trim().slice(0, 70)).filter(Boolean);
-        localStorage.setItem(getMeSeenKey(), JSON.stringify(Array.from(new Set([...added, ...prev])).slice(0, 150)));
+        const prev = getMeSeenList(subj);
+        const added = (questions || []).map(x => String(x.q || '').trim().slice(0, 95)).filter(Boolean);
+        localStorage.setItem(getMeSeenKey(subj), JSON.stringify(Array.from(new Set([...added, ...prev])).slice(0, 180)));
     } catch (_) {}
+}
+
+function isMeSimilar(a, b) {
+    const na = normalizeSubj(a).replace(/[^؀-ۿa-z0-9\s]/gi, ' ').trim();
+    const nb = normalizeSubj(b).replace(/[^؀-ۿa-z0-9\s]/gi, ' ').trim();
+    if (!na || !nb) return false;
+    if (na === nb) return true;
+    const sa = new Set(na.split(' ').filter(w => w.length >= 2));
+    const sb = new Set(nb.split(' ').filter(w => w.length >= 2));
+    if (!sa.size || !sb.size) return false;
+    let inter = 0;
+    for (const w of sa) if (sb.has(w)) inter++;
+    return (inter / (sa.size + sb.size - inter)) >= 0.55;
 }
 
 function parseAiMockJson(rawText, subjectFilter) {
@@ -173,7 +187,7 @@ async function generateAiMockBatch(gradeName, subjectVal, batchCount, diffKey, e
     const diffAr = diffKey === 'easy' ? 'سهل ومباشر' : (diffKey === 'hard' ? 'صعب وبمستوى امتحانات الشهادة والتميز' : 'متوسط ومتوازن');
     const wantEnglish = subjectVal !== 'ALL' && isEnglishSubj(subjectVal);
     const seed = Math.random().toString(36).slice(2, 8) + '-' + Date.now();
-    const avoid = [...existingSnippets, ...getMeSeenList()].slice(0, 20);
+    const avoid = [...existingSnippets, ...getMeSeenList(subjectVal)].slice(0, 32);
 
     const sysPrompt = wantEnglish
         ? 'You are a strict Sudanese English exam generator. Return ONLY a valid JSON array with ZERO markdown or extra text. Every single question and all 4 options MUST be strictly in English Language (Grammar, Tenses, Prepositions, Vocabulary, Reading, Sentence structure). NEVER output Arabic questions or any Physics/Math/Chemistry/Biology/History questions.'
@@ -189,7 +203,7 @@ async function generateAiMockBatch(gradeName, subjectVal, batchCount, diffKey, e
           (avoid.length ? `لا تكرر هذه الأسئلة: ${avoid.join(' | ')}\n` : '') +
           `أعد مصفوفة JSON فقط: [{"subject":"${subjectVal === 'ALL' ? 'اسم المادة' : subjectVal}","q":"...","options":["...","...","...","..."],"correctIndex":0}]`;
 
-    const payload = { message: userPrompt, prompt: userPrompt, systemInstruction: sysPrompt };
+    const payload = { message: userPrompt, prompt: userPrompt, systemInstruction: sysPrompt, temperature: 0.95 };
     for (const url of ['/api/gemini', '/.netlify/functions/gemini']) {
         try {
             const res = await fetch(url, {
@@ -314,7 +328,7 @@ window.saveGradeOfflinePack = function() {
 };
 
 function getLocalMockQuestions(gradeCode, subjectFilter, existingKeys) {
-    const seenHistory = new Set(getMeSeenList().map(x => x.toLowerCase()));
+    const seenHistory = new Set(getMeSeenList(subjectFilter).map(x => x.toLowerCase()));
     const fresh = [];
     const old = [];
 
@@ -468,13 +482,16 @@ window.startOfficialMockExam = async function() {
             if (btn && batches.length > 1) {
                 btn.innerText = '⏳ جاري توليد الأسئلة (' + (b + 1) + '/' + batches.length + ')...';
             }
-            const aiQs = await generateAiMockBatch(gradeName, subj, batches[b], diffKey, collected.map(x => x.q.slice(0, 60)));
+            const prevSeen = getMeSeenList(subj);
+            const aiQs = await generateAiMockBatch(gradeName, subj, batches[b] + 2, diffKey, collected.map(x => x.q.slice(0, 90)));
             for (const q of aiQs) {
+                if (collected.length >= count) break;
                 const k = q.q.toLowerCase();
-                if (!existingKeys.has(k)) {
-                    existingKeys.add(k);
-                    collected.push(q);
-                }
+                if (existingKeys.has(k)) continue;
+                if (collected.some(c => isMeSimilar(c.q, q.q))) continue;
+                if (prevSeen.some(s => isMeSimilar(s, q.q))) continue;
+                existingKeys.add(k);
+                collected.push(q);
             }
         }
 
@@ -488,7 +505,7 @@ window.startOfficialMockExam = async function() {
             window.showToast('لا توجد أسئلة متوفرة لهذه المادة أوفلاين — اتصل بالإنترنت لتوليد امتحان جديد فوراً.', 'warning');
             return;
         }
-        recordMeSeen(meQuestions);
+        recordMeSeen(meQuestions, subj);
 
         meAnswers = {};
         meFlagged = {};

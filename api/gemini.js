@@ -51,7 +51,7 @@ async function getGroqAvailableModels(apiKey) {
   }
 }
 
-async function callGemini(apiKey, model, prompt, systemInstruction, history, imageBase64, mimeType) {
+async function callGemini(apiKey, model, prompt, systemInstruction, history, imageBase64, mimeType, temperature = 0.7) {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
   const contents = [];
 
@@ -75,7 +75,8 @@ async function callGemini(apiKey, model, prompt, systemInstruction, history, ima
   }
   contents.push({ role: "user", parts: userParts });
 
-  const payload = { contents };
+  const safeTemp = Math.max(0.2, Math.min(1.1, Number(temperature) || 0.7));
+  const payload = { contents, generationConfig: { temperature: safeTemp } };
   if (systemInstruction) {
     payload.systemInstruction = { parts: [{ text: String(systemInstruction) }] };
   }
@@ -104,7 +105,7 @@ async function callGemini(apiKey, model, prompt, systemInstruction, history, ima
   }
 }
 
-async function callGroq(apiKey, model, prompt, systemInstruction, history) {
+async function callGroq(apiKey, model, prompt, systemInstruction, history, temperature = 0.7) {
   const messages = [];
   if (systemInstruction) {
     messages.push({ role: "system", content: String(systemInstruction) });
@@ -130,7 +131,7 @@ async function callGroq(apiKey, model, prompt, systemInstruction, history) {
           "Content-Type": "application/json",
           Authorization: `Bearer ${apiKey}`,
         },
-        body: JSON.stringify({ model, messages, temperature: 0.7 }),
+        body: JSON.stringify({ model, messages, temperature: Math.max(0.2, Math.min(1.1, Number(temperature) || 0.7)) }),
       },
       15000
     );
@@ -196,6 +197,7 @@ export default async function handler(req, res) {
     const studentName = String(body.studentName || "").trim();
     const studentGrade = String(body.studentGrade || "").trim();
     const mode = String(body.mode || "").toLowerCase().trim();
+    const reqTemp = body.temperature !== undefined ? Math.max(0.2, Math.min(1.1, Number(body.temperature) || 0.7)) : 0.7;
 
     // دعم كل صيغ الصور (سواء كائن {data, mimeType} أو string base64)
     let imageBase64 = null;
@@ -250,7 +252,7 @@ export default async function handler(req, res) {
 
     // 1) تجربة Gemini
     for (let i = 0; i < geminiKeys.length; i++) {
-      const r = await callGemini(geminiKeys[i], GEMINI_MODELS[0], prompt, systemInstruction, history, imageBase64, mimeType);
+      const r = await callGemini(geminiKeys[i], GEMINI_MODELS[0], prompt, systemInstruction, history, imageBase64, mimeType, reqTemp);
       if (r.ok) {
         return res.status(200).json({
           reply: r.reply,
@@ -267,7 +269,7 @@ export default async function handler(req, res) {
     // 2) التحويل الفوري إلى Groq مع اختيار تلقائي للنموذج المتاح
     for (let i = 0; i < groqKeys.length; i++) {
       for (const model of GROQ_MODELS) {
-        const r = await callGroq(groqKeys[i], model, prompt, systemInstruction, history);
+        const r = await callGroq(groqKeys[i], model, prompt, systemInstruction, history, reqTemp);
         if (r.ok) {
           return res.status(200).json({
             reply: r.reply,
@@ -283,7 +285,7 @@ export default async function handler(req, res) {
 
       const liveModels = await getGroqAvailableModels(groqKeys[i]);
       if (liveModels.length > 0) {
-        const r = await callGroq(groqKeys[i], liveModels[0], prompt, systemInstruction, history);
+        const r = await callGroq(groqKeys[i], liveModels[0], prompt, systemInstruction, history, reqTemp);
         if (r.ok) {
           return res.status(200).json({
             reply: r.reply,
