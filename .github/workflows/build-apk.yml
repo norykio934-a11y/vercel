@@ -1,17 +1,13 @@
-name: Build Android APK
+name: Build Android APK (Native Push)
 
 on:
   workflow_dispatch:
   push:
-    paths:
-      - 'icon.png'
-      - 'capacitor.config.json'
-      - '.github/workflows/build-apk.yml'
+    branches: [ main, master ]
 
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -27,33 +23,79 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Prepare Capacitor project
+      - name: Verify google-services.json
         run: |
-          mkdir -p www
-          echo "<h1>Loading...</h1>" > www/index.html
-          npm init -y || true
-          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+          if [ ! -f "google-services.json" ]; then
+            echo "❌ ملف google-services.json غير موجود في المجلد الرئيسي للمستودع!"
+            exit 1
+          fi
+
+      - name: Install Capacitor & Push Notifications Plugin
+        run: |
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/push-notifications@6 --no-audit --no-fund
+
+      - name: Ensure webDir exists
+        run: |
+          node -e '
+            const fs = require("fs");
+            const cfg = JSON.parse(fs.readFileSync("capacitor.config.json", "utf8"));
+            if (cfg.webDir && cfg.webDir !== "." && !fs.existsSync(cfg.webDir)) {
+              fs.mkdirSync(cfg.webDir, { recursive: true });
+              if (fs.existsSync("index.html")) fs.copyFileSync("index.html", cfg.webDir + "/index.html");
+            }
+          '
+
+      - name: Add Android Platform
+        run: |
+          rm -rf android
           npx cap add android
 
-      - name: Generate App Icon & Splash
+      - name: Copy google-services.json into Android App
         run: |
-          mkdir -p assets
-          cp icon.png assets/icon.png
-          cp icon.png assets/splash.png
-          npx --yes @capacitor/assets generate --android --iconBackgroundColor '#ffffff' --splashBackgroundColor '#ffffff'
+          cp google-services.json android/app/google-services.json
 
-      - name: Add permissions (Mic & Camera)
+      - name: Configure Android 13+ Notification Permission & High-Priority Channel
         run: |
-          MANIFEST="android/app/src/main/AndroidManifest.xml"
-          sed -i 's|<uses-permission android:name="android.permission.INTERNET" />|<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <uses-permission android:name="android.permission.CAMERA" />|' "$MANIFEST"
+          node -e '
+            const fs = require("fs");
+            const p = "android/app/src/main/AndroidManifest.xml";
+            let xml = fs.readFileSync(p, "utf8");
+            if (!xml.includes("POST_NOTIFICATIONS")) {
+              xml = xml.replace(
+                "<application",
+                "    <uses-permission android:name=\"android.permission.POST_NOTIFICATIONS\" />\n\n    <application"
+              );
+            }
+            if (!xml.includes("default_notification_channel_id")) {
+              xml = xml.replace(
+                "</application>",
+                "        <meta-data android:name=\"com.google.firebase.messaging.default_notification_channel_id\" android:value=\"nibras_default\" />\n    </application>"
+              );
+            }
+            fs.writeFileSync(p, xml, "utf8");
+          '
 
-      - name: Build APK
+      - name: Generate App Icon (if icon.png or icon-512.png exists)
         run: |
-          cd android
+          SRC_ICON=""
+          if [ -f "icon.png" ]; then SRC_ICON="icon.png"; elif [ -f "icon-512.png" ]; then SRC_ICON="icon-512.png"; fi
+          if [ -n "$SRC_ICON" ]; then
+            mkdir -p assets
+            cp "$SRC_ICON" assets/icon-only.png
+            cp "$SRC_ICON" assets/icon-foreground.png
+            npx -y @capacitor/assets generate --android --iconBackgroundColor '#2563eb' || true
+          fi
+
+      - name: Sync Capacitor Android
+        run: npx cap sync android
+
+      - name: Build Debug APK
+        working-directory: android
+        run: |
           chmod +x gradlew
           ./gradlew assembleDebug
 
-      - name: Upload APK
+      - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: nibras-almaarefah-apk
