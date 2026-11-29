@@ -2679,15 +2679,26 @@ ${link}`;
 
         function normalizeQuizQuestions(qz) {
             if (Array.isArray(qz.questions) && qz.questions.length > 0) {
-                return qz.questions.map(q => ({
-                    text: q.text || '',
-                    options: Array.isArray(q.options) ? q.options : [],
-                    correctIndex: Number(q.correctIndex) || 0
-                }));
+                return qz.questions.map(q => {
+                    const txt = String((q && (q.text || q.q || q.question || q.prompt)) || '').trim();
+                    const opts = Array.isArray(q && q.options) ? q.options.map(o => String(o || '').trim()).filter(Boolean) : [];
+                    return {
+                        text: txt,
+                        q: txt,
+                        options: opts,
+                        correctIndex: Math.max(0, Math.min(Math.max(0, opts.length - 1), Number(q && q.correctIndex) || 0))
+                    };
+                }).filter(item => item.text && item.options.length >= 2);
             }
             const list = [];
-            if (qz.q1) list.push({ text: qz.q1.text || '', options: [qz.q1.opt1 || '', qz.q1.opt2 || ''], correctIndex: String(qz.q1.correct) === '2' ? 1 : 0 });
-            if (qz.q2) list.push({ text: qz.q2.text || '', options: [qz.q2.opt1 || '', qz.q2.opt2 || ''], correctIndex: String(qz.q2.correct) === '2' ? 1 : 0 });
+            if (qz.q1) {
+                const t1 = String(qz.q1.text || qz.q1.q || '').trim();
+                if (t1) list.push({ text: t1, q: t1, options: [qz.q1.opt1 || '', qz.q1.opt2 || ''], correctIndex: String(qz.q1.correct) === '2' ? 1 : 0 });
+            }
+            if (qz.q2) {
+                const t2 = String(qz.q2.text || qz.q2.q || '').trim();
+                if (t2) list.push({ text: t2, q: t2, options: [qz.q2.opt1 || '', qz.q2.opt2 || ''], correctIndex: String(qz.q2.correct) === '2' ? 1 : 0 });
+            }
             return list;
         }
 

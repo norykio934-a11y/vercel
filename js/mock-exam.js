@@ -279,7 +279,7 @@ window.saveGradeOfflinePack = function() {
             if (item && item.q && Array.isArray(item.options) && item.options.length >= 2) {
                 packedQuestions.push({
                     subject: qz.subject || 'مقرر دراسي',
-                    q: item.q,
+                    q: item.text || item.q,
                     options: item.options.slice(0, 4),
                     correctIndex: Number(item.correctIndex) || 0
                 });
@@ -319,7 +319,7 @@ function getLocalMockQuestions(gradeCode, subjectFilter, existingKeys) {
     const old = [];
 
     const addItem = (item) => {
-        if (!item || !item.q || !Array.isArray(item.options) || item.options.length < 2) return;
+        const __qStr = item && (item.text || item.q); if (!__qStr || !Array.isArray(item.options) || item.options.length < 2) return;
         if (subjectFilter && subjectFilter !== 'ALL' && !subjMatches(item.subject, subjectFilter)) return;
         const k = String(item.q).trim().toLowerCase();
         if (existingKeys.has(k)) return;
@@ -337,7 +337,7 @@ function getLocalMockQuestions(gradeCode, subjectFilter, existingKeys) {
         normalizeQuizQuestions(qz).forEach(item => {
             addItem({
                 subject: qz.subject || 'مادة عامة',
-                q: item.q,
+                q: item.text || item.q,
                 options: item.options.slice(0, 4),
                 correctIndex: Number(item.correctIndex) || 0
             });

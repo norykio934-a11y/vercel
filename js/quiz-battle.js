@@ -237,7 +237,7 @@ function pickLocalBattleQuestions(gradeCode, subjectFilter, neededCount, existin
     const oldPool = [];
 
     const pushIfValid = (item) => {
-        if (!item || !item.q || !Array.isArray(item.options) || item.options.length < 2) return;
+        const __qStr = item && (item.text || item.q); if (!__qStr || !Array.isArray(item.options) || item.options.length < 2) return;
         const key = String(item.q).trim().toLowerCase();
         if (existingKeys.has(key)) return;
         existingKeys.add(key);
@@ -251,7 +251,7 @@ function pickLocalBattleQuestions(gradeCode, subjectFilter, neededCount, existin
         if (subjectFilter && subjectFilter !== 'ALL' && !subjectsMatch(qz.subject, subjectFilter)) return;
         normalizeQuizQuestions(qz).forEach(item => {
             pushIfValid({
-                q: item.q,
+                q: item.text || item.q,
                 options: item.options.slice(0, 4),
                 correctIndex: Number(item.correctIndex) || 0,
                 subject: qz.subject || subjectFilter || 'تحدي'
