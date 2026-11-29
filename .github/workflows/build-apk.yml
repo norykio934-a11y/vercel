@@ -1,181 +1,68 @@
-name: Build Android APK (Native Push)
+name: Build Signed Android APK
 
 on:
-  workflow_dispatch:
   push:
-    branches: [ main, master ]
+    branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: 'رقم الإصدار الظاهر للمستخدم (مثال: 1.0.2)'
+        required: false
+        default: '1.0.1'
+      version_code:
+        description: 'رقم الإصدار البرمجي (يجب زيادته مع كل تحديث، مثال: 2)'
+        required: false
+        default: '2'
 
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
+      - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '20'
 
-      - name: Setup Java 17
+      - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Verify google-services.json
-        run: |
-          if [ ! -f "google-services.json" ]; then
-            echo "❌ ملف google-services.json غير موجود في المجلد الرئيسي للمستودع!"
-            exit 1
-          fi
-
-      - name: Install Capacitor & Push Notifications Plugin
-        run: |
-          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/push-notifications@6 --no-audit --no-fund
-
-      - name: Ensure webDir exists
-        run: |
-          node -e '
-            const fs = require("fs");
-            const cfg = JSON.parse(fs.readFileSync("capacitor.config.json", "utf8"));
-            if (cfg.webDir && cfg.webDir !== "." && !fs.existsSync(cfg.webDir)) {
-              fs.mkdirSync(cfg.webDir, { recursive: true });
-              if (fs.existsSync("index.html")) fs.copyFileSync("index.html", cfg.webDir + "/index.html");
-            }
-          '
-
-      - name: Add Android Platform
-        run: |
-          rm -rf android
-          npx cap add android
-
-      - name: Copy google-services.json into Android App
-        run: |
-          cp google-services.json android/app/google-services.json
-
-      - name: Configure Android 13+ Notification Permission & High-Priority Channel
-        run: |
-          node -e '
-            const fs = require("fs");
-            const p = "android/app/src/main/AndroidManifest.xml";
-            let xml = fs.readFileSync(p, "utf8");
-            if (!xml.includes("POST_NOTIFICATIONS")) {
-              xml = xml.replace(
-                "<application",
-                "    <uses-permission android:name=\"android.permission.POST_NOTIFICATIONS\" />\n\n    <application"
-              );
-            }
-            if (!xml.includes("default_notification_channel_id")) {
-              xml = xml.replace(
-                "</application>",
-                "        <meta-data android:name=\"com.google.firebase.messaging.default_notification_channel_id\" android:value=\"nibras_default\" />\n    </application>"
-              );
-            }
-            fs.writeFileSync(p, xml, "utf8");
-          '
+      - name: Install dependencies
+        run: npm install
 
       - name: Sync Capacitor Android
         run: npx cap sync android
 
-      - name: Generate Android App Icons Directly
+      - name: Update Android Version
+        if: github.event_name == 'workflow_dispatch'
         run: |
-          npm install --no-save sharp --no-audit --no-fund
-          node << 'EOF'
-          const fs = require("fs");
-          const path = require("path");
-          const sharp = require("sharp");
+          sed -i 's/versionCode [0-9]*/versionCode ${{ github.event.inputs.version_code }}/' android/app/build.gradle
+          sed -i 's/versionName "[^"]*"/versionName "${{ github.event.inputs.version_name }}"/' android/app/build.gradle
 
-          (async () => {
-            const candidates = ["icon.png", "icon-512.png", "icon-192.png"];
-            const srcIcon = candidates.find((f) => fs.existsSync(f) && fs.statSync(f).size > 500);
-            if (!srcIcon) {
-              console.error("❌ لم يتم العثور على ملف الأيقونة (icon.png أو icon-512.png)!");
-              process.exit(1);
-            }
-            console.log("✅ Using icon source:", srcIcon);
-
-            const resDir = "android/app/src/main/res";
-            const densities = [
-              { name: "mdpi", legacy: 48, adaptive: 108 },
-              { name: "hdpi", legacy: 72, adaptive: 162 },
-              { name: "xhdpi", legacy: 96, adaptive: 216 },
-              { name: "xxhdpi", legacy: 144, adaptive: 324 },
-              { name: "xxxhdpi", legacy: 192, adaptive: 432 },
-            ];
-
-            for (const d of densities) {
-              const dir = path.join(resDir, `mipmap-${d.name}`);
-              fs.mkdirSync(dir, { recursive: true });
-              for (const existing of fs.readdirSync(dir)) {
-                if (existing.startsWith("ic_launcher")) {
-                  fs.unlinkSync(path.join(dir, existing));
-                }
-              }
-
-              await sharp(srcIcon)
-                .resize(d.legacy, d.legacy, { fit: "cover" })
-                .png()
-                .toFile(path.join(dir, "ic_launcher.png"));
-
-              await sharp(srcIcon)
-                .resize(d.legacy, d.legacy, { fit: "cover" })
-                .png()
-                .toFile(path.join(dir, "ic_launcher_round.png"));
-
-              await sharp(srcIcon)
-                .resize(d.adaptive, d.adaptive, { fit: "cover" })
-                .blur(12)
-                .flatten({ background: "#2563eb" })
-                .png()
-                .toFile(path.join(dir, "ic_launcher_background.png"));
-
-              const innerSize = Math.round(d.adaptive * 0.82);
-              const resizedLogo = await sharp(srcIcon)
-                .resize(innerSize, innerSize, { fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 } })
-                .png()
-                .toBuffer();
-
-              await sharp({
-                create: {
-                  width: d.adaptive,
-                  height: d.adaptive,
-                  channels: 4,
-                  background: { r: 0, g: 0, b: 0, alpha: 0 },
-                },
-              })
-                .composite([{ input: resizedLogo, gravity: "center" }])
-                .png()
-                .toFile(path.join(dir, "ic_launcher_foreground.png"));
-            }
-
-            const anydpiDir = path.join(resDir, "mipmap-anydpi-v26");
-            fs.mkdirSync(anydpiDir, { recursive: true });
-            const adaptiveXml = [
-              '<?xml version="1.0" encoding="utf-8"?>',
-              '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">',
-              '    <background android:drawable="@mipmap/ic_launcher_background" />',
-              '    <foreground android:drawable="@mipmap/ic_launcher_foreground" />',
-              '</adaptive-icon>',
-              ''
-            ].join('\n');
-            fs.writeFileSync(path.join(anydpiDir, "ic_launcher.xml"), adaptiveXml);
-            fs.writeFileSync(path.join(anydpiDir, "ic_launcher_round.xml"), adaptiveXml);
-            console.log("✅ All Android launcher icons generated successfully!");
-          })().catch((err) => {
-            console.error(err);
-            process.exit(1);
-          });
-          EOF
-
-      - name: Build Debug APK
-        working-directory: android
+      - name: Build Unsigned Release APK
         run: |
+          cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleRelease
 
-      - name: Upload APK Artifact
+      - name: Sign Release APK
+        id: sign_app
+        uses: r0adkll/sign-android-release@v1
+        with:
+          releaseDirectory: android/app/build/outputs/apk/release
+          signingKeyBase64: ${{ secrets.KEYSTORE_BASE64 }}
+          alias: ${{ secrets.KEY_ALIAS }}
+          keyStorePassword: ${{ secrets.KEYSTORE_PASSWORD }}
+          keyPassword: ${{ secrets.KEY_PASSWORD }}
+
+      - name: Upload Signed APK
         uses: actions/upload-artifact@v4
         with:
-          name: nibras-almaarefah-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: app-release-signed
+          path: ${{ steps.sign_app.outputs.signedReleaseFile }}
